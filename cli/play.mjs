@@ -56,7 +56,17 @@ for (const name of loadOrder) {
 }
 const RR = globalThis.RR;
 
-const canvas = { width: RR.CANVAS_W, height: RR.CANVAS_H, style: {}, getContext() { return null; } };
+/* The fade overlay writes to the 2D context directly. We skip the actual
+ * blit, but the UI still needs a harmless object it can set properties on. */
+const stubCtx = {
+  globalAlpha: 1, fillStyle: '', globalCompositeOperation: 'source-over', font: '',
+  textAlign: '', textBaseline: '',
+  fillRect() {}, fillText() {}, drawImage() {}, clearRect() {},
+  createLinearGradient() { return { addColorStop() {} }; },
+  createRadialGradient() { return { addColorStop() {} }; },
+  createPattern() { return {}; }
+};
+const canvas = { width: RR.CANVAS_W, height: RR.CANVAS_H, style: {}, getContext() { return stubCtx; } };
 const game = RR.boot(canvas);
 /* The browser blits glyphs through Canvas2D. The terminal reads the same
  * cell buffer directly, so skip that last canvas-only step. */
