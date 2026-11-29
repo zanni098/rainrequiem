@@ -23,7 +23,7 @@ jobs:
         run: node --test tests/unit.test.mjs
       - name: E2E playthrough
         run: |
-          npm i -g playwright@1.57.0 && playwright install chromium --with-deps
+          npm i --no-save playwright@1.57.0 && npx playwright install chromium --with-deps
           python3 -m http.server 8634 &
           sleep 2
           node tests/e2e-playthrough.mjs
