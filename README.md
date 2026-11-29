@@ -20,6 +20,20 @@
 
 ---
 
+## Play it in the terminal
+
+No browser needed. The terminal player runs the same engine and prints the
+game's glyph buffer with 24-bit ANSI color.
+
+- **Windows:** double-click `play.bat`, or run `node cli\play.mjs` in cmd/PowerShell.
+- **Any terminal:** `node cli/play.mjs` (a 120-column window works best; the player tries to resize automatically).
+
+Controls: **WASD/arrows** move, **J/Space** strike, **K/Shift** dash, **L** surge,
+**H** mount, **E** interact, **P/Esc** pause, **Q** quit. Saves are stored locally
+for the terminal player as well.
+
+---
+
 ![gameplay](docs/gameplay.gif)
 
 ---
