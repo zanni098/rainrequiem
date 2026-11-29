@@ -1,0 +1,61 @@
+/* ============================================================================
+   RAINREQUIEM - style.css
+   Dark stage, centered letterboxed canvas, subtle CRT ambient glow.
+   ========================================================================== */
+
+:root {
+  --bg: #04070c;
+  --glow: rgba(127, 191, 168, 0.07);
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  height: 100%;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: "DejaVu Sans Mono", Menlo, Consolas, monospace;
+  color: #9fd4c8;
+  /* faint ambient rain-glow behind the letterbox */
+  background:
+    radial-gradient(ellipse 70% 55% at 50% 50%, var(--glow), transparent 70%),
+    var(--bg);
+}
+
+#stage {
+  line-height: 0;
+}
+
+#game {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  display: block;
+  box-shadow:
+    0 0 60px rgba(127, 191, 168, 0.06),
+    0 0 160px rgba(0, 0, 0, 0.9);
+  border-radius: 2px;
+  cursor: default;
+}
+
+#game:focus {
+  outline: none;
+}
+
+.noscript {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #9fd4c8;
+  font-size: 14px;
+  letter-spacing: 0.08em;
+  background: var(--bg);
+  text-align: center;
+  line-height: 1.8;
+}

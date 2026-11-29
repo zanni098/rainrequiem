@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="RAINREQUIEM - an ASCII-rendered story-driven action elegy. The sun drowned forty years ago. Carry the last ember to the Weeping Gate.">
+  <meta name="theme-color" content="#070b12">
+  <title>RAINREQUIEM &mdash; a story told in falling rain</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%23070b12'/><text x='2' y='12' font-size='11' fill='%23ffb050' font-family='monospace'>R</text></svg>">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <main id="stage">
+    <canvas id="game" width="1044" height="750" aria-label="RAINREQUIEM game canvas"></canvas>
+    <noscript>
+      <div class="noscript">
+        <p>RAINREQUIEM needs JavaScript to render its rain.</p>
+      </div>
+    </noscript>
+  </main>
+  <script src="js/config.js"></script>
+  <script src="js/util.js"></script>
+  <script src="js/atlas.js"></script>
+  <script src="js/input.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/sprites.js"></script>
+  <script src="js/enemies.js"></script>
+  <script src="js/props.js"></script>
+  <script src="js/effects.js"></script>
+  <script src="js/world.js"></script>
+  <script src="js/entities.js"></script>
+  <script src="js/dialogue.js"></script>
+  <script src="js/story.js"></script>
+  <script src="js/save.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/renderer.js"></script>
+  <script src="js/main.js"></script>
+  <script>
+    window.addEventListener('DOMContentLoaded', function () {
+      RR.boot(document.getElementById('game'));
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+# OS
+.DS_Store
+Thumbs.db
+
+# editors
+*.swp
+.vscode/
+.idea/
+
+# node (dev tooling only; the game itself has no dependencies)
+node_modules/
+package-lock.json
+
+# local captures
+/tmp/
+*.log
