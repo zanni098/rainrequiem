@@ -1,21 +1,20 @@
 #!/usr/bin/env node
 /* ============================================================================
- * RAINREQUIEM - terminal player
- * Runs the real game engine in Node and prints its COLS x ROWS cell buffer
- * with 24-bit ANSI colors. Keyboard input is fed into RR.Input's own
- * bindings, so the controls are identical to the browser build.
+ * RAINREQUIEM v2 - terminal player
+ * Runs the real engine (including the full-field vector -> ASCII pipeline)
+ * in Node and prints the final glyph grid with 24-bit ANSI colors.
+ * Keyboard input uses RR.Input's own bindings, so controls match the browser.
  * ========================================================================== */
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createCanvas } from '@napi-rs/canvas';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const project = path.resolve(here, '..');
-const COLS = 116;
-const ROWS = 50;
 const HOLD_MS = 260;          // bridges the gap until keyboard auto-repeat kicks in
-const FPS = 30;
+const FPS = 24;
 
 /* ---------------- file-backed localStorage ---------------- */
 const dataDir = process.env.APPDATA
@@ -37,40 +36,34 @@ globalThis.localStorage = {
 
 /* ---------------- minimal browser shims ---------------- */
 globalThis.window = globalThis;
-globalThis.document = { addEventListener() {}, removeEventListener() {}, createElement() { return { getContext() { return {}; } }; } };
+globalThis.document = {
+  addEventListener() {}, removeEventListener() {},
+  createElement(tag) { return tag === 'canvas' ? createCanvas(1, 1) : {}; }
+};
 globalThis.addEventListener = function () {};
 globalThis.removeEventListener = function () {};
-globalThis.innerWidth = 120;
-globalThis.innerHeight = 54;
+globalThis.innerWidth = 110;
+globalThis.innerHeight = 52;
 globalThis.location = { search: '' };
 globalThis.requestAnimationFrame = function () { return 0; };
 
 /* ---------------- load the engine in its original order ---------------- */
 const loadOrder = [
-  'config', 'util', 'atlas', 'input', 'audio', 'sprites', 'enemies', 'props',
-  'effects', 'world', 'entities', 'dialogue', 'story', 'save', 'ui', 'renderer', 'main'
+  'config', 'util', 'atlas', 'field', 'art', 'input', 'audio',
+  'effects', 'scenes', 'world', 'entities', 'dialogue', 'story',
+  'save', 'ui', 'renderer', 'main'
 ];
 for (const name of loadOrder) {
   const url = pathToFileURL(path.join(project, 'js', name + '.js')).href;
   await import(url);
 }
 const RR = globalThis.RR;
+const COLS = RR.COLS;
+const ROWS = RR.ROWS;
 
-/* The fade overlay writes to the 2D context directly. We skip the actual
- * blit, but the UI still needs a harmless object it can set properties on. */
-const stubCtx = {
-  globalAlpha: 1, fillStyle: '', globalCompositeOperation: 'source-over', font: '',
-  textAlign: '', textBaseline: '',
-  fillRect() {}, fillText() {}, drawImage() {}, clearRect() {},
-  createLinearGradient() { return { addColorStop() {} }; },
-  createRadialGradient() { return { addColorStop() {} }; },
-  createPattern() { return {}; }
-};
-const canvas = { width: RR.CANVAS_W, height: RR.CANVAS_H, style: {}, getContext() { return stubCtx; } };
+const canvas = createCanvas(RR.CANVAS_W, RR.CANVAS_H);
+canvas.style = { width: '', height: '' };
 const game = RR.boot(canvas);
-/* The browser blits glyphs through Canvas2D. The terminal reads the same
- * cell buffer directly, so skip that last canvas-only step. */
-game.renderer.present = function () {};
 
 if (process.argv.includes('--new')) game.startNewGame();
 
@@ -103,14 +96,11 @@ function pressCode(code) {
   lastKeyAt.set(code, now());
   freshKeys.add(code);
 }
-
-const LETTERS = 'wasdjklh epcr';
 function keyToCode(ch) {
   const lower = ch.toLowerCase();
   if (lower >= 'a' && lower <= 'z') return 'Key' + lower.toUpperCase();
   if (ch === ' ') return 'Space';
   if (ch === '\r' || ch === '\n') return 'Enter';
-  if (ch === '\x7f' || ch === '\b') return 'Backspace';
   return null;
 }
 
@@ -121,13 +111,13 @@ function onData(buf) {
     if (raw[0] === '\x1b' && raw.length >= 3 && raw[1] === '[') {
       const arrow = { A: 'ArrowUp', B: 'ArrowDown', C: 'ArrowRight', D: 'ArrowLeft' }[raw[2]];
       if (arrow) { pressCode(arrow); raw = raw.slice(3); continue; }
-      if (raw.length < 4) break;                 // wait for the rest of the sequence
+      if (raw.length < 4) break;
       raw = raw.slice(3); continue;
     }
-    if (raw[0] === '\x1b' && raw.length === 1) break;  // maybe an arrow is coming
+    if (raw[0] === '\x1b' && raw.length === 1) break;
     const ch = raw[0];
     raw = raw.slice(1);
-    if (ch === '\x03') { shutdown(0); return; }   // Ctrl+C
+    if (ch === '\x03') { shutdown(0); return; }         // Ctrl+C
     if (ch === '\x1b') { pressCode('Escape'); continue; }
     if (ch.toLowerCase() === 'q') { shutdown(0); return; }
     if (ch >= 'A' && ch <= 'Z') pressCode('ShiftLeft');
@@ -136,38 +126,64 @@ function onData(buf) {
   }
 }
 
-/* ---------------- ANSI frame writer ---------------- */
-const FG = /\x1b\[38;2;(\d+);(\d+);(\d+)m/;
-function rgbOf(color) {
-  if (typeof color !== 'string') return null;
-  const m = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.exec(color);
-  if (!m) return null;
-  let s = m[1];
-  if (s.length === 3) s = s[0] + s[0] + s[1] + s[1] + s[2] + s[2];
-  return [parseInt(s.slice(0, 2), 16), parseInt(s.slice(2, 4), 16), parseInt(s.slice(4, 6), 16)];
+/* ---------------- final glyph grid ---------------- */
+/* After present(), RR.Field holds the exact scene luminance and colour data
+ * the browser blits. Overlay cells (HUD, dialogue, particles, rain) live in
+ * renderer.buf, exactly as in the field compositor. */
+const RAMP = RR.Field.RAMP_CHARS;
+const RAMP_N = RAMP.length;
+
+function finalCells() {
+  const dbg = RR.Field.__debug();
+  const lum = dbg.cellLum;
+  const data = dbg.colorData;
+  const overlay = game.renderer.buf;
+  const out = new Array(COLS * ROWS);
+  for (let y = 0; y < ROWS; y++) {
+    for (let x = 0; x < COLS; x++) {
+      const i = y * COLS + x;
+      const ov = overlay[i];
+      if (ov && ov.a !== 0) {
+        out[i] = ov.a < 0.12 ? null : { ch: ov.ch, rgb: ov.rgb };
+        continue;
+      }
+      const l = lum[i];
+      if (l < 0.0035) { out[i] = null; continue; }
+      const dith = (RR.hash2(x, y, 1234) - 0.5) * 1.6;
+      let gi = (l * (RAMP_N - 2) + dith) | 0;
+      if (gi < 1) gi = 1;
+      if (gi > RAMP_N - 1) gi = RAMP_N - 1;
+      const o = i * 4;
+      out[i] = { ch: RAMP[gi], rgb: [data[o], data[o + 1], data[o + 2]] };
+    }
+  }
+  return out;
 }
 
+/* ---------------- ANSI frame writer ---------------- */
 let lastColor = null;
 const HINT = 'WASD move   J strike   K dash   L surge   H mount   E interact   P pause   Q quit';
 
 function drawFrame() {
   game.render();
-  const buf = game.renderer.buf;
+  const cells = finalCells();
   let out = '';
   lastColor = null;
   for (let y = 0; y < ROWS; y++) {
     out += '\x1b[' + (y + 1) + ';1H';
     for (let x = 0; x < COLS; x++) {
-      const cell = buf[y * COLS + x];
+      const cell = cells[y * COLS + x];
       if (!cell) {
         out += ' ';
         if (lastColor !== null) { out += '\x1b[39m'; lastColor = null; }
         continue;
       }
-      const rgb = rgbOf(cell.color);
-      const key = rgb ? rgb.join(',') : 'default';
+      const r = Math.max(0, Math.min(255, cell.rgb[0] | 0));
+      const g = Math.max(0, Math.min(255, cell.rgb[1] | 0));
+      const b = Math.max(0, Math.min(255, cell.rgb[2] | 0));
+      const key = r + ',' + g + ',' + b;
       if (key !== lastColor) {
-        out += rgb ? '\x1b[38;2;' + rgb[0] + ';' + rgb[1] + ';' + rgb[2] + 'm' : '\x1b[39m';
+        out += '\x1b[38;2;' + r + ';' + g + ';' + b + 'm';
         lastColor = key;
       }
       out += cell.ch && cell.ch.length ? cell.ch : ' ';
@@ -213,7 +229,7 @@ if (!process.stdin.isTTY) {
   console.error('RAINREQUIEM needs an interactive terminal. Run: node cli/play.mjs');
   shutdown(1);
 } else {
-  process.stdout.write('\x1b[8;54;120t');          // resize if the terminal supports it
+  process.stdout.write('\x1b[8;' + (ROWS + 4) + ';' + (COLS + 2) + 't');
   process.stdout.write('\x1b[?1049h\x1b[?25l\x1b[2J\x1b[H');
   process.stdin.setRawMode(true);
   process.stdin.resume();

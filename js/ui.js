@@ -1,27 +1,75 @@
 /* ============================================================================
- * RAINREQUIEM - ui.js
+ * RAINREQUIEM - ui.js  (v2)
  * HUD, title screen, pause & help menus, level-up cards, death screen,
- * chapter title cards, fade transitions and the ending sequences.
+ * chapter title cards and the ending sequences. All UI is drawn as overlay
+ * cells onto the glyph field. The title LOGO pixel-font lives here.
  * ========================================================================== */
 (function (root) {
   'use strict';
   var RR = root.RR = root.RR || {};
 
+  /* ------------------------------------------------------------------ *
+   * LOGO pixel font (from the original props.js)
+   * ------------------------------------------------------------------ */
+  var LOGO_FONT = {
+    'A': ['##.#','#..#','####','#..#','#..#'],
+    'B': ['###.','#..#','###.','#..#','###.'],
+    'E': ['####','#...','###.','#...','####'],
+    'I': ['####','.##.','.##.','.##.','####'],
+    'M': ['#..#','####','####','#..#','#..#'],
+    'N': ['#..#','##.#','#.##','#..#','#..#'],
+    'Q': ['.##.','#..#','#..#','#.##','.###'],
+    'R': ['###.','#..#','###.','#.#.','#..#'],
+    'U': ['#..#','#..#','#..#','#..#','####']
+  };
+  RR.LogoFont = {
+    render: function (text, wr, x, y, opts) {
+      opts = opts || {};
+      var bright = opts.bright || '@', mid = opts.mid || '#', dim = opts.dim || '%';
+      var brightC = opts.brightColor || '#e8f4f0';
+      var midC = opts.midColor || '#7fbfa8';
+      var dimC = opts.dimColor || '#39625a';
+      var cx = x;
+      for (var i = 0; i < text.length; i++) {
+        var g = LOGO_FONT[text[i]];
+        if (!g) { cx += 2; continue; }
+        for (var r = 0; r < 5; r++) {
+          for (var c = 0; c < g[r].length; c++) {
+            if (g[r][c] === '#') {
+              var ch = r < 2 ? bright : (r < 4 ? mid : dim);
+              var col = r < 2 ? brightC : (r < 4 ? midC : dimC);
+              wr(cx + c, y + r, ch, col);
+            }
+          }
+        }
+        cx += g[0].length + 2;
+      }
+      return cx - x - 2;
+    },
+    width: function (text) {
+      var w = 0;
+      for (var i = 0; i < text.length; i++) {
+        var g = LOGO_FONT[text[i]];
+        w += (g ? g[0].length : 2) + 2;
+      }
+      return w - 2;
+    }
+  };
+
   function UI(game) {
     this.game = game;
-    this.hint = null;            /* {text, t} */
-    this.card = null;            /* chapter title card {title, sub, t} */
-    this.fade = 0;               /* 0 clear .. 1 black */
-    this.fadeDir = 0;            /* +1 fading out, -1 fading in */
+    this.hint = null;
+    this.card = null;
+    this.fade = 0;
+    this.fadeDir = 0;
     this.fadeCb = null;
     this.titleIdx = 0;
     this.titleMenu = [];
     this.pauseIdx = 0;
     this.levelIdx = 0;
     this.deathT = 0;
-    this.ending = null;          /* {id, t, line} */
+    this.ending = null;
     this.endingDone = false;
-    this.helpScroll = 0;
     this.interactPrompt = null;
   }
 
@@ -57,16 +105,13 @@
     var ui = pal.ui || '#9fd4c8';
     var dim = pal.uiDim || '#4a6a62';
 
-    /* clear + dark backdrop strip across the top 3 rows so the HUD can
-     * never be eaten by rain or terrain glyphs */
-    for (var cx0 = 0; cx0 < RR.COLS; cx0++) {
-      for (var cy0 = 0; cy0 < 3; cy0++) {
-        r.buf[cy0 * RR.COLS + cx0] = null;
-        r.scr(cx0, cy0, '\u00b7', '#0c1418');
+    /* dark HUD strip so the bars never fight the rain */
+    for (var cy0 = 0; cy0 < 3; cy0++) {
+      for (var cx0 = 0; cx0 < RR.COLS; cx0++) {
+        r.scr(cx0, cy0, '\u00b7', '#0a1116');
       }
     }
 
-    /* top-left: HP / EMBER / DAMP bars */
     var x = 2, y = 1;
     r.text('HP', x, y, dim);
     var barW = 18;
@@ -98,7 +143,6 @@
       }
     }
 
-    /* top-right: chapter + level + xp */
     var chName = RR.CHAPTERS[g.chapterId].name;
     r.text(chName, RR.COLS - chName.length - 2, y, dim);
     var lv = 'LV ' + pl.level + (pl.mounted ? '  [ASH]' : '');
@@ -113,7 +157,7 @@
       }
     }
 
-    /* boss bar (rows 4-5, clear of the HUD strip) */
+    /* boss bar */
     if (g.activeBoss && !g.activeBoss.dead) {
       var b = g.activeBoss;
       var names = { gardener: 'THE GARDENER', cavalier: 'THE PALE CAVALIER', sun: 'THE MOURNING SUN' };
@@ -131,7 +175,7 @@
     /* interact prompt */
     if (this.interactPrompt) {
       var p = g.player;
-      var sx = (p.x - r.camLeft()) | 0, sy = (p.y - r.camTop()) | 0 - 6;
+      var sx = (p.x - r.camLeft()) | 0, sy = (p.y - r.camTop()) | 0;
       r.textC('[E] ' + this.interactPrompt, sx, sy - 8, '#ffe9a0');
     }
 
@@ -145,12 +189,11 @@
       }
     }
 
-    /* dialogue box */
     g.dialogue.draw(r, pal);
   };
 
   /* ---------------------------------------------------------------- *
-   * TITLE SCREEN
+   * TITLE SCREEN (the vista itself is painted by scenes.paintTitle)
    * ---------------------------------------------------------------- */
   var TITLE_ITEMS = function () {
     var items = ['NEW JOURNEY'];
@@ -165,40 +208,32 @@
     this.titleMenu = menu;
     var t = g.time;
 
-    /* logo - single-glyph pixel font, 3 brightness tiers, dim backing */
+    /* logo */
     var word = 'RAINREQUIEM';
     var lw = RR.LogoFont.width(word);
-    var lx = ((RR.COLS - lw) / 2) | 0, ly = 9;
-    var wr = r.scr.bind(r);
-    for (var byl = ly - 1; byl <= ly + 8; byl++) {
-      for (var bxl = lx - 10; bxl < lx + lw + 10; bxl++) {
-        r.scr(bxl, byl, '\u00b7', '#0a1116');
+    var lx = ((RR.COLS - lw) / 2) | 0, ly = 8;
+    for (var byl = ly - 2; byl <= ly + 7; byl++) {
+      for (var bxl = lx - 8; bxl < lx + lw + 8; bxl++) {
+        r.scrAlpha(bxl, byl, '\u00b7', '#0e1a20', 0.38);
       }
     }
-    RR.LogoFont.render(word, wr, lx, ly, {
+    RR.LogoFont.render(word, r.scr.bind(r), lx, ly, {
       bright: '\u2588', mid: '\u2588', dim: '\u2588',
       brightColor: '#f8fbf9',
       midColor: '#aee2d2',
       dimColor: '#5c8a80'
     });
     r.textC('~ a story told in falling rain ~', RR.COLS / 2, ly + 6, '#6a9a92');
-    r.textC('v1.0', RR.COLS / 2, ly + 7, '#4a6a64');
+    r.textC('v2.0 - full-field render', RR.COLS / 2, ly + 7, '#4a6a64');
 
-    /* rider crosses the bottom, lantern-glow lit */
-    var rideX = ((t * 5) % (RR.COLS + 30)) - 15;
-    var mdef = RR.Sprites.get('mount_gallop');
-    var frame = (t * 8 | 0) % mdef.frames.length;
-    var ry = RR.ROWS - 16;
-    RR.Sprites.draw('mount_gallop', frame, rideX | 0, ry, r.scr.bind(r), {});
-    g.fx.glow(rideX + 10, ry + 7, 5, '#ffcf70');
-
-    /* menu with dim backing so rain never eats the letters */
-    var my = 21;
+    /* menu: translucent darkening veil, so the glyph field breathes
+     * through behind the letters instead of a dead black box */
+    var my = 19;
     var maxLen = 0;
     menu.forEach(function (m) { maxLen = Math.max(maxLen, m.length + 6); });
     for (var byy = my - 1; byy < my + menu.length * 2 + 1; byy++) {
       for (var bxx = ((RR.COLS - maxLen) / 2 | 0) - 2; bxx < ((RR.COLS + maxLen) / 2 | 0) + 2; bxx++) {
-        if (!r.buf[byy * RR.COLS + bxx]) r.scr(bxx, byy, '\u00b7', '#0b1216');
+        r.scrAlpha(bxx, byy, '\u00b7', '#0e1a20', 0.38);
       }
     }
     for (var i = 0; i < menu.length; i++) {
@@ -224,8 +259,8 @@
       g.audio.sfx('confirm');
       if (pick === 'NEW JOURNEY') g.startNewGame();
       else if (pick === 'CONTINUE') g.continueGame();
-      else if (pick === 'HOW TO PLAY') g.setState('help');
-      else if (pick === 'ABOUT') g.setState('about');
+      else if (pick === 'HOW TO PLAY') { this._helpReturn = 'title'; g.setState('help'); }
+      else if (pick === 'ABOUT') { this._helpReturn = 'title'; g.setState('about'); }
       else if (pick === 'CRT') { g.renderer.crtOn = !g.renderer.crtOn; g.saveSettings(); }
       else if (pick === 'SOUND') { g.audio.enabled = !g.audio.enabled; g.audio.setMuted(!g.audio.enabled); g.saveSettings(); }
     }
@@ -235,14 +270,18 @@
    * HELP / ABOUT
    * ---------------------------------------------------------------- */
   UI.prototype.drawHelp = function (r, title, lines) {
+    for (var by = 2; by < RR.ROWS - 2; by++) {
+      for (var bx = 4; bx < RR.COLS - 4; bx++) {
+        r.scr(bx, by, '\u00b7', '#0a1014');
+      }
+    }
     r.textC(title, RR.COLS / 2, 4, '#ffe9a0');
     var y = 8;
     for (var i = 0; i < lines.length; i++) {
       var ln = lines[i];
       if (ln.heading) { r.textC(ln.heading, RR.COLS / 2, y, '#7fbfa8'); }
       else { r.textC(ln, RR.COLS / 2, y, '#c8dcd6'); }
-      y += ln.heading ? 2 : 1.6 | 0 + 1;
-      y = (y | 0);
+      y += ln.heading ? 2 : 1;
     }
     r.textC('[E] back', RR.COLS / 2, RR.ROWS - 3, '#4a6a62');
   };
@@ -269,12 +308,14 @@
 
   UI.prototype.ABOUT_LINES = [
     { heading: '--- RAINREQUIEM ---' },
-    'An ASCII-rendered action elegy. Every glyph you see is',
-    'drawn live: layered parallax rainstorm, luminance-ramp',
-    'sprites, procedural weather audio and a leitmotif that',
-    'follows the rider across five drowned chapters.',
+    'An ASCII-rendered action elegy. The whole world is drawn',
+    'each frame as a full-colour vector scene, then converted',
+    'live into a dense luminance-ramp glyph field: silhouettes,',
+    'rim light, rain and glow all emerge from character density.',
     '',
-    'Engine: hand-rolled Canvas2D glyph atlas renderer.',
+    'Engine: hand-rolled Canvas2D field renderer.',
+    '66-glyph luminance ramp, 24-bit tinted compositing,',
+    'additive glow-to-glyph falloff, matrix-rain filaments.',
     'No assets. No engine. No mercy from the rain.',
     '',
     { heading: '--- STORY ---' },
@@ -287,6 +328,11 @@
    * PAUSE
    * ---------------------------------------------------------------- */
   UI.prototype.drawPause = function (r) {
+    for (var by = 14; by < 34; by++) {
+      for (var bx = 30; bx < RR.COLS - 30; bx++) {
+        r.scr(bx, by, '\u00b7', '#0a1014');
+      }
+    }
     var items = this.pauseItems || (this.pauseItems = ['RESUME', 'HOW TO PLAY', 'CRT', 'SOUND', 'QUIT TO TITLE']);
     r.textC('\u2550\u2550 PAUSED \u2550\u2550', RR.COLS / 2, 16, '#9fd4c8');
     for (var i = 0; i < items.length; i++) {
@@ -294,7 +340,7 @@
       var label = items[i];
       if (label === 'CRT') label = 'CRT: ' + (r.crtOn ? 'ON' : 'OFF');
       if (label === 'SOUND') label = 'SOUND: ' + (this.game.audio.enabled ? 'ON' : 'OFF');
-      r.textC((sel ? '\u25b8 ' : '  ') + label, RR.COLS / 2, 21 + i * 2, sel ? '#ffe9a0' : '#8aa8a0');
+      r.textC((sel ? '\u25b8 ' : '  ') + label, RR.COLS / 2, 20 + i * 2, sel ? '#ffe9a0' : '#8aa8a0');
     }
     r.textC('the rain does not pause with you', RR.COLS / 2, RR.ROWS - 6, '#4a6a62');
   };
@@ -309,7 +355,7 @@
       g.audio.sfx('confirm');
       var pick = items[this.pauseIdx];
       if (pick === 'RESUME') g.setState('play');
-      else if (pick === 'HOW TO PLAY') g.setState('help');
+      else if (pick === 'HOW TO PLAY') { this._helpReturn = 'pause'; g.setState('help'); }
       else if (pick === 'CRT') { g.renderer.crtOn = !g.renderer.crtOn; g.saveSettings(); }
       else if (pick === 'SOUND') { g.audio.enabled = !g.audio.enabled; g.audio.setMuted(!g.audio.enabled); g.saveSettings(); }
       else if (pick === 'QUIT TO TITLE') { g.saveGame(); g.setState('title'); }
@@ -320,6 +366,11 @@
    * LEVEL UP
    * ---------------------------------------------------------------- */
   UI.prototype.drawLevelUp = function (r) {
+    for (var by = 10; by < 36; by++) {
+      for (var bx = 30; bx < RR.COLS - 30; bx++) {
+        r.scr(bx, by, '\u00b7', '#0a1014');
+      }
+    }
     r.textC('THE CLOAK REMEMBERS', RR.COLS / 2, 12, '#ffe9a0');
     r.textC('level ' + this.game.player.level + ' \u2014 choose what the rain taught you', RR.COLS / 2, 14, '#8aa8a0');
     var options = [
@@ -364,8 +415,12 @@
   ];
 
   UI.prototype.drawDeath = function (r) {
-    this.deathT += 1 / 60;
     var a = RR.clamp(this.deathT / 2, 0, 1);
+    for (var by = 15; by < 30; by++) {
+      for (var bx = 20; bx < RR.COLS - 20; bx++) {
+        r.scrAlpha(bx, by, '\u00b7', '#0a0e12', Math.min(0.85, this.deathT));
+      }
+    }
     r.textC('YOU GO HOLLOW', RR.COLS / 2, 18, '#9fe8dc');
     var line = DEATH_LINES[(this.game.deathCount) % DEATH_LINES.length];
     for (var i = 0; i < line.length; i++) {
@@ -416,7 +471,6 @@
       this.ending = null;
       this.game.setState('title');
     }
-    /* world moods per ending */
     var fx = this.game.fx;
     if (e.id === 'dawn') {
       fx.density = Math.max(0, 1 - e.t / 14);
@@ -441,7 +495,6 @@
     for (var i = 0; i < e.lines.length; i++) {
       var line = e.lines[i];
       if (line.length === 0) { y += 1; continue; }
-      /* word-wrap long prose lines to the safe width */
       var wrapped = [];
       var words = line.split(' ');
       var cur = '';
@@ -454,11 +507,17 @@
         var wl = wrapped[wo];
         var take = Math.max(0, Math.min(wl.length, budget));
         budget -= wl.length + 2;
-        if (take > 0) r.textC(wl.slice(0, take | 0), RR.COLS / 2, y, '#c8dcd6');
-        y += 1;   /* single-spaced so full prose always fits the screen */
+        if (take > 0) {
+          /* dark backing so prose stays readable over the vista */
+          for (var bx2 = (RR.COLS - wl.length) / 2 | 0; bx2 < (RR.COLS + wl.length) / 2; bx2++) {
+            r.scr(bx2, y, '\u00b7', '#0a0f14');
+          }
+          r.textC(wl.slice(0, take | 0), RR.COLS / 2, y, '#c8dcd6');
+        }
+        y += 1;
         if (y > RR.ROWS - 5) break;
       }
-      y += 1;     /* paragraph gap */
+      y += 1;
       if (y > RR.ROWS - 5) break;
     }
     if (this.endingDone) {
@@ -469,11 +528,15 @@
   };
 
   /* ---------------------------------------------------------------- *
-   * Fade overlay + card on top of everything
+   * Overlays. drawCard is cell-based (before present); the fade is a
+   * direct canvas fill and must happen AFTER present.
    * ---------------------------------------------------------------- */
   UI.prototype.drawOverlays = function (r) {
     this.drawCard(r);
-    if (this.fade > 0) {
+  };
+
+  UI.prototype.drawFade = function (r) {
+    if (this.fade > 0.001) {
       var ctx = r.ctx;
       ctx.globalAlpha = RR.clamp(this.fade, 0, 1);
       ctx.fillStyle = '#04070c';

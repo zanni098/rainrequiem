@@ -9,9 +9,8 @@ const { createRequire } = await import('node:module');
 const require2 = createRequire(import.meta.url);
 const RR = require2('../js/config.js');
 require2('../js/util.js');
-require2('../js/sprites.js');
-require2('../js/enemies.js');
-require2('../js/props.js');
+require2('../js/art.js');
+require2('../js/ui.js');
 require2('../js/world.js');
 require2('../js/save.js');
 require2('../js/story.js');
@@ -35,41 +34,20 @@ test('util: hash2 is stable and bounded', () => {
   }
 });
 
-test('sprites: every frame is rectangular and colors resolve', () => {
-  const S = RR.Sprites;
-  const names = Object.keys(S.defs);
-  assert.ok(names.length >= 30, 'full sprite library loaded');
-  for (const name of names) {
-    const d = S.defs[name];
-    assert.ok(d.w > 0 && d.h > 0, name + ' has size');
-    assert.ok(d.frames.length >= 1, name + ' has frames');
-    for (const f of d.frames) {
-      assert.equal(f.length, d.h, name + ' frame height matches');
-      for (const row of f) {
-        assert.equal(row.length, d.w, name + ' rows uniform width');
-        for (const ch of row) {
-          if (ch !== ' ' && ch !== '.') {
-            assert.ok(d.map[ch], name + ' maps glyph "' + ch + '"');
-          }
-        }
-      }
-    }
+test('art: the shared colour scheme is complete', () => {
+  const C = RR.Art.C;
+  for (const k of ['horseBody', 'horseLit', 'cloak', 'cloakLit', 'steel',
+                   'hollowBody', 'emberCore', 'stoneBody', 'wispCore']) {
+    assert.ok(C[k] && C[k].startsWith('#'), k + ' is a hex colour');
   }
 });
 
-test('sprites: the full cast exists', () => {
-  for (const need of [
-    'veyra_idle', 'veyra_walk', 'veyra_attack', 'veyra_dash', 'veyra_hurt',
-    'mount_gallop', 'mount_idle',
-    'hollow', 'gribbet', 'emberwraith', 'thornhusk', 'hollowrider', 'wisp',
-    'sentinel', 'boss_gardener', 'boss_cavalier', 'boss_sun',
-    'npc_orven', 'npc_marek', 'npc_seli', 'npc_pip', 'npc_gardener',
-    'prop_lantern_lit', 'prop_lantern_dead', 'prop_fence', 'prop_door',
-    'prop_house', 'prop_gate', 'prop_banner', 'prop_ruin', 'prop_tree',
-    'port_veyra', 'port_orven', 'port_marek', 'port_seli', 'port_pip',
-    'port_gardener', 'port_cavalier', 'port_sun'
-  ]) {
-    assert.ok(RR.Sprites.get(need), 'sprite missing: ' + need);
+test('art: the full cast of draw functions exists', () => {
+  for (const fn of ['rider', 'veyraFoot', 'hollow', 'gribbet', 'emberwraith',
+                    'thornhusk', 'hollowRider', 'wisp', 'sentinel',
+                    'gardener', 'cavalier', 'sunBoss', 'prop', 'npc',
+                    'portraitCanvas']) {
+    assert.equal(typeof RR.Art[fn], 'function', fn + ' missing');
   }
 });
 
@@ -80,15 +58,10 @@ test('world: all five chapters build deterministically', () => {
     assert.equal(w1.w, w2.w);
     assert.ok(w1.props.length > 3, 'chapter ' + id + ' has props');
     assert.ok(w1.palette.bgTop.startsWith('#'));
-    /* ground is deterministic */
-    const g1 = RR.World.ground(w1, 50, 30, 1.5);
-    const g2 = RR.World.ground(w2, 50, 30, 1.5);
-    assert.deepEqual(g1, g2);
-    /* ambient never throws and stays bounded */
-    for (let x = 0; x < 200; x += 7) {
-      const a = RR.World.ambient(w1, x, 40);
-      if (a) assert.ok(a.ch && a.color);
-    }
+    /* weather + palette stay attached for the scene painters */
+    assert.equal(w1.rainDensity, w2.rainDensity);
+    assert.ok(w1.palette.ground && w1.palette.rainNear);
+    assert.ok(w1.triggers.length >= 2, 'chapter ' + id + ' has triggers');
   }
 });
 
@@ -112,7 +85,7 @@ test('world: colliders block at the edges', () => {
   const w = RR.World.build(0);
   assert.ok(RR.World.collides(w, 2, 28, 0.8), 'left wall solid');
   assert.ok(RR.World.collides(w, w.w - 2, 28, 0.8), 'right wall solid');
-  assert.ok(!RR.World.collides(w, 100, 28, 0.8), 'mid-road walkable');
+  assert.ok(!RR.World.collides(w, 55, 34, 0.8), 'mid-road walkable');
 });
 
 test('save: validate rejects garbage and accepts well-formed data', () => {

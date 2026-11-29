@@ -1,17 +1,38 @@
 /* ============================================================================
- * RAINREQUIEM - renderer.js
- * Layered composition: background gradient -> far glyph dust (parallax) ->
- * far rain -> terrain -> props/entities (y-sorted) -> effects -> near rain ->
- * vignette -> lightning flash -> CRT scanlines -> HUD (from ui.js).
+ * RAINREQUIEM - renderer.js  (v2 field edition)
+ * Camera + the overlay CELL BUFFER (HUD, dialogue, particles, rain streaks)
+ * on top of the full-field renderer. present() hands everything to
+ * RR.Field, which integrates the vector scene into dense glyphs and
+ * composites the final frame.
  *
- * The frame is a COLS x ROWS cell buffer; each cell holds {ch, color}.
- * Atlas blits make ~5800 colored glyphs per frame cheap.
+ * The overlay API is intentionally identical to v1 (scr / scrAlpha / wr /
+ * text / panel), so UI + effects code keeps working unchanged.
  * ========================================================================== */
 (function (root) {
   'use strict';
   var RR = root.RR = root.RR || {};
 
-  var COLS = RR.COLS, ROWS = RR.ROWS, CW = RR.CELL_W, CH = RR.CELL_H;
+  var COLS = RR.COLS, ROWS = RR.ROWS;
+
+  /* hex -> [r,g,b] cache */
+  var rgbCache = {};
+  function hexToRgb(hex) {
+    var c = rgbCache[hex];
+    if (c) return c;
+    var r, g, b;
+    if (hex.charAt(0) === '#') {
+      r = parseInt(hex.slice(1, 3), 16) || 0;
+      g = parseInt(hex.slice(3, 5), 16) || 0;
+      b = parseInt(hex.slice(5, 7), 16) || 0;
+    } else {
+      var m = /rgba?\((\d+)[, ]+(\d+)[, ]+(\d+)/.exec(hex);
+      if (m) { r = +m[1]; g = +m[2]; b = +m[3]; }
+      else { r = 200; g = 220; b = 220; }
+    }
+    c = rgbCache[hex] = [r, g, b];
+    return c;
+  }
+  RR.hexToRgb = hexToRgb;
 
   function Renderer(canvas) {
     this.canvas = canvas;
@@ -21,9 +42,9 @@
     this.palette = null;
     this._gradCache = {};
     this._vignette = null;
-    this._crt = null;
+    this._crtPattern = null;
     this.crtOn = false;
-    this.flash = 0;          // white lightning flash 0..1
+    this.flash = 0;
     this.flashColor = '#dfeef2';
     this.slowmo = 0;
   }
@@ -37,13 +58,16 @@
   Renderer.prototype.scr = function (x, y, ch, color) {
     x = x | 0; y = y | 0;
     if (x < 0 || x >= COLS || y < 0 || y >= ROWS) return;
-    this.buf[y * COLS + x] = ch ? { ch: ch, color: color } : null;
+    if (!ch || ch === ' ') { this.buf[y * COLS + x] = null; return; }
+    this.buf[y * COLS + x] = { ch: ch, rgb: color ? hexToRgb(color) : [16, 24, 32], a: 1 };
   };
 
   Renderer.prototype.scrAlpha = function (x, y, ch, color, a) {
-    if (a >= 0.85) return this.scr(x, y, ch, color);
-    if (a < 0.12) return;
-    this.scr(x, y, ch, RR.shade(color, 0.25 + a * 0.6));
+    if (a >= 0.92) return this.scr(x, y, ch, color);
+    if (a < 0.08) return;
+    x = x | 0; y = y | 0;
+    if (x < 0 || x >= COLS || y < 0 || y >= ROWS) return;
+    this.buf[y * COLS + x] = { ch: ch, rgb: color ? hexToRgb(color) : [16, 24, 32], a: a };
   };
 
   Renderer.prototype.wr = function (wx, wy, ch, color) {
@@ -52,11 +76,18 @@
     this.scr(sx, sy, ch, color);
   };
 
+  /* float versions for the field (smooth sub-cell motion of the vector scene) */
+  Renderer.prototype.camLeftF = function () {
+    return this.cam.x - COLS / 2 + this.cam.shakeX;
+  };
+  Renderer.prototype.camTopF = function () {
+    return this.cam.y - ROWS / 2 + this.cam.shakeY;
+  };
   Renderer.prototype.camLeft = function () {
-    return Math.round(this.cam.x - COLS / 2 + this.cam.shakeX);
+    return Math.round(this.camLeftF());
   };
   Renderer.prototype.camTop = function () {
-    return Math.round(this.cam.y - ROWS / 2 + this.cam.shakeY);
+    return Math.round(this.camTopF());
   };
   Renderer.prototype.worldToScreen = function (wx, wy) {
     return { x: (wx - this.camLeft()) | 0, y: (wy - this.camTop()) | 0 };
@@ -122,7 +153,7 @@
     }
   };
 
-  /* ---------------- overlays ---------------- */
+  /* ---------------- palette / overlays ---------------- */
   Renderer.prototype.setPalette = function (pal) {
     this.palette = pal;
   };
@@ -141,18 +172,18 @@
     return g;
   };
 
-  Renderer.prototype._vignetteCanvas = function (ctx) {
+  Renderer.prototype._vignetteCanvas = function () {
     if (this._vignette) return this._vignette;
     var c = document.createElement('canvas');
     c.width = RR.CANVAS_W; c.height = RR.CANVAS_H;
     var vc = c.getContext('2d');
-    var g = vc.createRadialGradient(RR.CANVAS_W / 2, RR.CANVAS_H * 0.46, RR.CANVAS_H * 0.16,
-                                    RR.CANVAS_W / 2, RR.CANVAS_H * 0.46, RR.CANVAS_H * 0.82);
+    var g = vc.createRadialGradient(RR.CANVAS_W / 2, RR.CANVAS_H * 0.46, RR.CANVAS_H * 0.22,
+                                    RR.CANVAS_W / 2, RR.CANVAS_H * 0.46, RR.CANVAS_H * 0.92);
     g.addColorStop(0, 'rgba(255,255,255,1)');
-    g.addColorStop(0.45, 'rgba(228,236,236,1)');
-    g.addColorStop(0.72, 'rgba(150,168,170,1)');
-    g.addColorStop(0.9, 'rgba(64,82,86,1)');
-    g.addColorStop(1, 'rgba(14,22,26,1)');
+    g.addColorStop(0.55, 'rgba(238,244,244,1)');
+    g.addColorStop(0.8, 'rgba(170,188,190,1)');
+    g.addColorStop(0.95, 'rgba(112,132,136,1)');
+    g.addColorStop(1, 'rgba(64,80,84,1)');
     vc.fillStyle = g;
     vc.fillRect(0, 0, RR.CANVAS_W, RR.CANVAS_H);
     this._vignette = c;
@@ -170,48 +201,13 @@
     return c;
   };
 
-  /* ---------------- final blit ---------------- */
-  Renderer.prototype.present = function () {
-    var ctx = this.ctx;
-    var pal = this.palette || { bgTop: '#0a0f16', bgBot: '#0d141c' };
-
-    ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.fillStyle = this._bgGradient(ctx);
-    ctx.fillRect(0, 0, RR.CANVAS_W, RR.CANVAS_H);
-
-    var ac = RR.Atlas.COLS;
-    var buf = this.buf;
-    var ctx2 = ctx;
-    var drawCell = function (col, row, s) {
-      ctx2.drawImage(RR.Atlas.canvas(), s.col * CW, s.row * CH, CW, CH, col * CW, row * CH, CW, CH);
-    };
-    for (var i = 0; i < buf.length; i++) {
-      var cell = buf[i];
-      if (!cell) continue;
-      var s = RR.Atlas.get(cell.ch, cell.color);
-      drawCell(i % COLS, (i / COLS) | 0, s);
+  /* ---------------- final blit (field pipeline) ---------------- */
+  Renderer.prototype.present = function (opts) {
+    if (!this._crtPattern) {
+      this._crtPattern = this.ctx.createPattern(this._crtCanvas(), 'repeat');
     }
-
-    /* vignette (multiply) */
-    ctx.globalCompositeOperation = 'multiply';
-    ctx.drawImage(this._vignetteCanvas(ctx), 0, 0);
-    ctx.globalCompositeOperation = 'source-over';
-
-    /* lightning / surge flash */
-    if (this.flash > 0.01) {
-      ctx.globalAlpha = Math.min(0.75, this.flash);
-      ctx.fillStyle = this.flashColor;
-      ctx.fillRect(0, 0, RR.CANVAS_W, RR.CANVAS_H);
-      ctx.globalAlpha = 1;
-    }
-
-    /* CRT scanlines */
-    if (this.crtOn) {
-      var pat = ctx.createPattern(this._crtCanvas(), 'repeat');
-      ctx.fillStyle = pat;
-      ctx.fillRect(0, 0, RR.CANVAS_W, RR.CANVAS_H);
-    }
+    this._vignette = this._vignetteCanvas();
+    RR.Field.present(this, opts);
   };
 
   RR.Renderer = Renderer;

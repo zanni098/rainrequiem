@@ -10,7 +10,7 @@ const [, , scene, warmArg, outfile] = process.argv;
 const warm = parseFloat(warmArg || '2.5');
 
 const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1100, height: 790 } });
+const page = await browser.newPage({ viewport: { width: 1060, height: 760 } });
 const errors = [];
 page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
 page.on('pageerror', e => errors.push(String(e)));

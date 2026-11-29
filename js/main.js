@@ -1,7 +1,16 @@
 /* ============================================================================
- * RAINREQUIEM - main.js
+ * RAINREQUIEM - main.js  (v2 field edition)
  * Game orchestrator: state machine, fixed-timestep loop, chapter loading,
  * triggers, interaction, resting/saving, and headless-capture hooks.
+ *
+ * RENDER PIPELINE (the v2 heart):
+ *   1. RR.Field.begin(camera)   -> vector scene ctx
+ *   2. RR.Scenes.paintWorld     -> sky, ridges, ground, rain curtain
+ *   3. RR.Entities.drawEntities -> vector silhouettes (props, foes, rider)
+ *   4. fx.drawField             -> additive glows
+ *   5. overlay cells (rain filaments, particles, HUD, dialogue)
+ *   6. renderer.present()       -> field integrates -> dense glyph frame
+ *   7. fade on top
  * ========================================================================== */
 (function (root) {
   'use strict';
@@ -26,7 +35,6 @@
     this.deathCount = 0;
     this.activeBoss = null;
     this.pendingLevelUp = false;
-    this.settings = {};
     this.settings = {};
     this._thunderWired = false;
     this._acc = 0;
@@ -135,7 +143,11 @@
   Game.prototype.setState = function (s) {
     this.state = s;
     if (s === 'dead') { this.deathCount++; this.ui.deathT = 0; }
-    if (s === 'title') { this.audio.setMood('title'); this.audio.setRain(0.7); this.fx.setWeather(0.7, 0.4); }
+    if (s === 'title') {
+      this.audio.setMood('title'); this.audio.setRain(0.7);
+      this.fx.setWeather(0.7, 0.4);
+      this.renderer.setPalette(RR.World.PALETTES.road);
+    }
   };
 
   /* --------------------------------------------------------------- *
@@ -157,7 +169,6 @@
     pl.hp = pl.maxHp;
     pl.damp = 0;
     pl.ember = Math.max(pl.ember, 40);
-    /* respawn field enemies */
     this.enemies = this.enemies.filter(function (e) { return e.boss; });
     this.world.spawns.forEach(function (s) {
       RR.Entities.spawnEnemy(this, s.type, s.x, s.y);
@@ -206,7 +217,7 @@
     switch (this.state) {
       case 'title':
         this.ui.updateTitle(dt);
-        this.fx.update(dt, r, this.world, this);
+        this.fx.update(dt, r, null, this);
         break;
 
       case 'help':
@@ -271,7 +282,7 @@
         break;
 
       case 'ending':
-        this.fx.update(dt, r, this.world, this);
+        this.fx.update(dt, r, null, this);
         this.audio.updateMusic(dt);
         break;
     }
@@ -295,7 +306,6 @@
   Game.prototype.checkInteract = function () {
     var pl = this.player;
     var best = null, bestD = 1e9, bestKind = null;
-    /* lanterns & relight lamps */
     for (var i = 0; i < this.world.props.length; i++) {
       var p = this.world.props[i];
       if (!p.interact) continue;
@@ -329,13 +339,19 @@
    * --------------------------------------------------------------- */
   Game.prototype.render = function () {
     var r = this.renderer;
+    var g = this;
     r.clearBuf();
-    var pal = this.world ? this.world.palette : RR.World.PALETTES.road;
 
+    /* ---- menu / ending states: painted vista + UI ---- */
     if (this.state === 'title' || this.state === 'help' || this.state === 'about' || this.state === 'ending') {
-      this.fx.drawDust(r, pal);
-      this.fx.draw(r, pal);
-      /* rain behind the text keeps every menu pixel readable */
+      var pal = this.world ? this.world.palette : RR.World.PALETTES.road;
+      r.setPalette(pal);
+      var sctx = RR.Field.beginScreen();
+      if (this.state === 'ending') {
+        RR.Scenes.paintEnding(sctx, this.time, this.ui.ending ? this.ui.ending.id : 'dawn');
+      } else {
+        RR.Scenes.paintTitle(sctx, this.time, this.fx.rainEnabled ? this.fx.density : 0);
+      }
       this.fx.drawRain(r, pal);
       if (this.state === 'title') this.ui.drawTitle(r);
       else if (this.state === 'help') this.ui.drawHelp(r, 'HOW TO PLAY', this.ui.HELP_LINES);
@@ -343,33 +359,29 @@
       else this.ui.drawEnding(r);
       this.ui.drawOverlays(r);
       r.present();
+      this.ui.drawFade(r);
       return;
     }
 
-    /* --- world scene (play / pause / levelup / dead) --- */
+    /* ---- world scene ---- */
     var w = this.world;
-    var left = r.camLeft(), top = r.camTop();
-    for (var y = 0; y < RR.ROWS; y++) {
-      for (var x = 0; x < RR.COLS; x++) {
-        var cell = RR.World.ground(w, x + left, y + top, this.time);
-        if (!cell) cell = RR.World.ambient(w, x + left, y + top);
-        if (cell) r.scr(x, y, cell.ch, cell.color);
-      }
-    }
-
-    this.fx.drawDust(r, pal);
-    this.fx.drawImpactZone(r, pal);   /* ground-level water, UNDER entities */
-    RR.Entities.drawEntities(this, r);
-    this.fx.draw(r, pal);
-    this.fx.drawRain(r, pal);
+    var sctx2 = RR.Field.begin(r.camLeftF(), r.camTopF());
+    RR.Scenes.paintWorld(sctx2, r, w, this.time, r.flash);
+    RR.Entities.drawEntities(this, sctx2);
+    this.fx.drawField(sctx2, w.palette);
+    this.fx.drawDust(r, w.palette);
+    this.fx.drawRain(r, w.palette);
+    this.fx.draw(r, w.palette);
+    RR.Entities.drawProjectiles(this, r);
 
     if (this.state === 'dead') this.ui.drawDeath(r);
-    else this.ui.drawHud(r, pal);
+    else this.ui.drawHud(r, w.palette);
     if (this.state === 'pause') this.ui.drawPause(r);
     if (this.state === 'levelup') this.ui.drawLevelUp(r);
 
     this.ui.drawOverlays(r);
     r.present();
+    this.ui.drawFade(r);
   };
 
   /* --------------------------------------------------------------- *
@@ -404,7 +416,6 @@
    * --------------------------------------------------------------- */
   Game.prototype.captureScene = function (name, afterSec) {
     var g = this;
-    g.startNewGameImmediate = true;
     function ready() {
       g.setState('play');
       g.player.dead = false;
@@ -506,7 +517,6 @@
     root.__rr.game = game;
     game.setState('title');
 
-    /* resize handling - scale canvas into the window, preserve aspect */
     function fit() {
       var sw = root.innerWidth, sh = root.innerHeight;
       var scale = Math.min(sw / RR.CANVAS_W, sh / RR.CANVAS_H);
@@ -516,7 +526,6 @@
     root.addEventListener('resize', fit);
     fit();
 
-    /* first user gesture unlocks WebAudio */
     var unlock = function () {
       game.audio.init();
       game.audio.resume();
@@ -526,7 +535,6 @@
     root.addEventListener('keydown', unlock);
     root.addEventListener('pointerdown', unlock);
 
-    /* capture mode: ?scene=<name>&t=<seconds> */
     var q = new URLSearchParams(root.location.search);
     var scene = q.get('scene');
     if (scene) {

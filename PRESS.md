@@ -29,7 +29,7 @@ give the sun back its grief... or burn it.
 ## Feature bullets
 
 - A complete story: 5 chapters, 3 bosses, choices, 3 endings
-- Dense cinematic ASCII rendering: 6,000 colored glyphs per frame at
+- Full-field ASCII rendering: a true render-to-ASCII conversion engine — vector scene painted each frame, integrated into a 66-glyph luminance ramp, ~6,000 tinted glyphs per frame at
   60fps, layered parallax rain, luminance-shaded sprites
 - The Damp: a memory-erosion mechanic — lanterns are the only shelter
   that moves

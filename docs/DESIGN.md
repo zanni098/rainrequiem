@@ -99,28 +99,40 @@ adds a spiral and faster tempo. It is not attacking. It is crying.
 - **HOLLOW** *(secret, requires full Damp)* — let the rain take the name
   Veyra. The Lantern tips from her hand and does not go out.
 
-## 5. Art Direction
+## 5. Art Direction (v2 — the full field)
 
-Derived from the reference vision of "an ASCII MMORPG in endless rain":
+Derived from the reference vision of "an ASCII MMORPG in endless rain".
+The v2 engine treats the frame as a **render-to-ASCII conversion**, not
+glyphs drawn on a page:
 
-- **Dense glyph coverage (60%+).** No dead black; the world is a field
-  of dim glyph noise with depth-weighted density — sparser "sky",
-  wetter, busier foreground.
-- **Luminance ramps.** Sprites shade bright→dark via glyph choice
-  (`@ # % & = :`), like classic ASCII render farms. The player is the
-  brightest thing on screen; the crimson cloak is usually the *only*
-  saturated warm hue in any scene (art-direction rule).
-- **Rain as the protagonist.** Three parallax layers: far mist, mid
-  teal chains, near white-headed motion-blur runs (6–10 glyphs).
-  Density breathes in gusts; a slow "storm curtain" drifts across the
-  screen so the rain has mass and composition.
-- **The wet ground reads.** Clustered puddles with animated ripples,
-  a bright horizontal sheen band in the near rows, and a bottom-screen
-  impact zone where near-rain visibly lands in splash bursts.
+- **Full-field coverage.** Every frame is painted as a full-colour
+  vector scene (sky, ridges, moon + reflection column, ground plane,
+  rain in the air) and integrated cell-by-cell into a **66-glyph
+  luminance ramp** whose mid-tones are letters and digits — the frame
+  is wall-to-wall character texture, sky sparser and darker than the
+  dense wet foreground.
+- **Solid silhouettes, never outlines.** Every creature and prop is a
+  vector mass with rim light on the sky side, interior shading zones
+  and a low-alpha "dissolve" edge, so shapes emerge from the field
+  exactly like the reference footage.
+- **Value inversion.** Veyra and Ash are bright silver — the brightest
+  values on screen — floating on a soft dark reflection pool, so the
+  eye finds the hero instantly. The crimson cloak is the *only*
+  saturated warm hue in most scenes (art-direction rule).
+- **Rain as the protagonist.** Rain is literal falling writing:
+  1-cell-wide chains of repeated curl glyphs and digits (mutating
+  matrix-style as they fall) in three parallax layers, plus rain
+  curtains painted *into the scene* behind entities so solid masses
+  occlude it. Splashes, ripple rings and hoof strikes land visibly.
+- **Glow = glyph-density falloff.** Lanterns, ember doors, windows,
+  portals and boss coronas are additive radial light in the vector
+  scene, which the integrator converts into dense bright glyph cores
+  thinning into the field — no fake bloom.
 - **Per-chapter palettes** carry the emotional arc: teal grief → warm
-  refuge → sickly lavender memory → black night → pale-cyan absolution.
-- **Focal falloff.** A strong multiply vignette keeps the eye on the
-  rider; edges drown in dark.
+  refuge → sickly lavender memory → black storm night → pale-cyan
+  absolution; split-tone grading with crushed edge blacks.
+- **Focal falloff.** A multiply vignette keeps the eye on the rider;
+  edges drown in dark.
 
 ## 6. Audio Direction
 

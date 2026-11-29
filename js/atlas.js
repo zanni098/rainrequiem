@@ -1,70 +1,98 @@
 /* ============================================================================
- * RAINREQUIEM - atlas.js
- * Lazy glyph atlas: every (glyph, color) pair is rendered once into an
- * offscreen canvas and then blitted with drawImage. This is what allows
- * ~6000 colored glyphs per frame at 60fps in Canvas2D.
+ * RAINREQUIEM - atlas.js  (v2 field edition)
+ * Two atlases:
+ *   1. WHITE atlas  - one slot per GLYPH (no color) used by the field pass.
+ *                      Every cell of the frame is a white glyph blit; color is
+ *                      applied afterwards by a single source-in composite, so
+ *                      6000+ colored glyphs per frame cost ~6000 cheap blits.
+ *   2. PAIR atlas   - classic (glyph,color) cache used for overlay cells
+ *                      (HUD, dialogue, particles) drawn after the field.
  * ========================================================================== */
 (function (root) {
   'use strict';
   var RR = root.RR = root.RR || {};
 
-  var ATLAS_COLS = 32;
-  var slotW = RR.CELL_W, slotH = RR.CELL_H;
-  var atlasCanvas = null;
-  var atlasRows = 0;
-  var map = {};          // key -> {x,y}
-  var fontStr = 'bold 13px "DejaVu Sans Mono", "Menlo", "Consolas", monospace';
-  var ctx = null;
+  var CW = RR.CELL_W, CH = RR.CELL_H;
+  var fontStr = 'bold ' + (CH - 2) + 'px "DejaVu Sans Mono", "Menlo", "Consolas", monospace';
 
-  function ensureCtx() {
-    if (!atlasCanvas) {
-      atlasCanvas = document.createElement('canvas');
-      atlasCanvas.width = ATLAS_COLS * slotW;
-      atlasCanvas.height = 64 * slotH;   // room for ~2000 pairs, grows below
-      ctx = atlasCanvas.getContext('2d', { alpha: true });
-      ctx.font = fontStr;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
+  /* ------------------------------------------------------------------ *
+   * WHITE atlas
+   * ------------------------------------------------------------------ */
+  var ATLAS_COLS = 24;
+  var whiteCanvas = null;
+  var whiteMap = {};        /* ch -> {col,row} */
+  var whiteCtx = null;
+
+  function white(ch) {
+    var s = whiteMap[ch];
+    if (s) return s;
+    if (!whiteCanvas) {
+      whiteCanvas = document.createElement('canvas');
+      whiteCanvas.width = ATLAS_COLS * CW;
+      whiteCanvas.height = 26 * CH;
+      whiteCtx = whiteCanvas.getContext('2d', { alpha: true });
+      whiteCtx.font = fontStr;
+      whiteCtx.textAlign = 'center';
+      whiteCtx.textBaseline = 'middle';
+      whiteCtx.fillStyle = '#ffffff';
     }
-    return ctx;
+    var n = Object.keys(whiteMap).length;
+    var col = n % ATLAS_COLS, row = (n / ATLAS_COLS) | 0;
+    whiteCtx.fillText(ch, col * CW + CW / 2, row * CH + CH / 2 + 1);
+    s = whiteMap[ch] = { col: col, row: row };
+    return s;
   }
 
-  function key(ch, color) { return ch + '\u0001' + color; }
+  function whiteCanvasRef() { return whiteCanvas; }
 
-  function get(ch, color) {
-    var k = key(ch, color);
-    var s = map[k];
+  /* ------------------------------------------------------------------ *
+   * PAIR atlas (overlay glyphs, direct color)
+   * ------------------------------------------------------------------ */
+  var P_COLS = 32;
+  var pairCanvas = null;
+  var pairMap = {};
+  var pairCtx = null;
+
+  function pair(ch, color) {
+    var k = ch + '\u0001' + color;
+    var s = pairMap[k];
     if (s) return s;
-    var c = ensureCtx();
-    var n = Object.keys(map).length;
-    var col = n % ATLAS_COLS, row = Math.floor(n / ATLAS_COLS);
-    var maxRows = atlasCanvas.height / slotH;
-    if (row >= maxRows) {
-      /* grow atlas */
-      var bigger = document.createElement('canvas');
-      bigger.width = atlasCanvas.width;
-      bigger.height = atlasCanvas.height + 64 * slotH;
-      var bc = bigger.getContext('2d');
-      bc.drawImage(atlasCanvas, 0, 0);
-      atlasCanvas = bigger;
-      ctx = bc;
-      ctx.font = fontStr;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
+    if (!pairCanvas) {
+      pairCanvas = document.createElement('canvas');
+      pairCanvas.width = P_COLS * CW;
+      pairCanvas.height = 48 * CH;
+      pairCtx = pairCanvas.getContext('2d', { alpha: true });
+      pairCtx.font = fontStr;
+      pairCtx.textAlign = 'center';
+      pairCtx.textBaseline = 'middle';
     }
-    var x = col * slotW + slotW / 2;
-    var y = row * slotH + slotH / 2 + 1;
-    ctx.fillStyle = color;
-    ctx.fillText(ch, x, y);
-    s = map[k] = { col: col, row: row };
+    var n = Object.keys(pairMap).length;
+    var col = n % P_COLS, row = (n / P_COLS) | 0;
+    if (row >= pairCanvas.height / CH) {
+      var bigger = document.createElement('canvas');
+      bigger.width = pairCanvas.width;
+      bigger.height = pairCanvas.height + 48 * CH;
+      var bc = bigger.getContext('2d');
+      bc.drawImage(pairCanvas, 0, 0);
+      pairCanvas = bigger;
+      pairCtx = bc;
+      pairCtx.font = fontStr;
+      pairCtx.textAlign = 'center';
+      pairCtx.textBaseline = 'middle';
+    }
+    pairCtx.fillStyle = color;
+    pairCtx.fillText(ch, col * CW + CW / 2, row * CH + CH / 2 + 1);
+    s = pairMap[k] = { col: col, row: row };
     return s;
   }
 
   RR.Atlas = {
-    get: get,
-    canvas: function () { return atlasCanvas; },
-    COLS: ATLAS_COLS,
-    primed: function () { return atlasCanvas !== null; }
+    white: white,
+    whiteCanvas: whiteCanvasRef,
+    pair: pair,
+    pairCanvas: function () { return pairCanvas; },
+    PAIR_COLS: P_COLS,
+    primed: function () { return whiteCanvas !== null; }
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = RR;

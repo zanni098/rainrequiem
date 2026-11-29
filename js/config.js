@@ -12,10 +12,10 @@
   /* ------------------------------------------------------------------ *
    *  Render grid
    * ------------------------------------------------------------------ */
-  RR.CELL_W = 9;     // px per glyph cell
+  RR.CELL_W = 10;    // px per glyph cell
   RR.CELL_H = 15;    // px per glyph cell
-  RR.COLS = 116;     // visible columns
-  RR.ROWS = 50;      // visible rows
+  RR.COLS = 104;     // visible columns
+  RR.ROWS = 48;      // visible rows
   RR.CANVAS_W = RR.CELL_W * RR.COLS;   // 1044
   RR.CANVAS_H = RR.CELL_H * RR.ROWS;   // 750
 

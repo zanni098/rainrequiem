@@ -1,30 +1,39 @@
 /* ============================================================================
- * RAINREQUIEM - effects.js
- * The weather & juice layer:
- *   - 3-layer parallax rain (near/mid/far) with wind gusts, glyph-run
- *     streaks and ground splashes exactly in the style of the reference
- *     videos (teal streaks, bright near layer, dim far layer)
- *   - ambient glyph "data dust" field
- *   - sword arcs, hit sparks, ember trails, tear falls
- *   - floating damage numbers, lantern glows, lightning
+ * RAINREQUIEM - effects.js  (v2)
+ * THE WEATHER & JUICE LAYER, rebuilt for the field renderer:
+ *
+ *   - RAIN AS GLYPH FILAMENTS: 1-cell-wide chains 8-22 cells tall of
+ *     alphanumerics and curl glyphs (8 & % x z s / |), exactly like the
+ *     reference footage - falling letter-rain, not diagonal confetti.
+ *     Three parallax layers: far drizzle dots, mid teal chains, near
+ *     bright white-green streaks with mutated glyphs (the "matrix" look).
+ *   - GLOW REQUESTS are drawn ADDITIVELY into the vector scene before the
+ *     glyph pass, so every light source becomes glyph-density falloff.
+ *   - Particles, damage numbers, sword arcs stay overlay cells.
  * ========================================================================== */
 (function (root) {
   'use strict';
   var RR = root.RR = root.RR || {};
 
-  var RAIN_CHARS = ['\\', '\\', '|', '|', '/', ';'];
-  var RAIN_FAR_CHARS = [';', ',', '\'', ':', '.'];
+  /* The rain glyph pool: curl-heavy chars + digits + letters, so rain reads
+   * as falling WRITING, distinct from the scene's luminance ramp. */
+  var RAIN_POOL = '88&&%%xzs7712@#/|\\sSxXzZ0934%%&8s';
+  var FAR_POOL = ';:,.\'`';
+  var DUST_POOL = '+>;~=-_i:<>:;~+13957QqOo0';   /* ambient data-dust field */
+
   var SPLASH_CHARS = ['o', '*', '.', ';', '\u00b7'];
-  var DUST_CHARS = ['0', 'O', 'Q', '8', 'd', 'a', 'B', 'c', 'o', '%'];
-  var GLOW_CHARS = ['\u00b7', ':', '.', '\u00b0', '`', '\'', '*'];
+
+  function dropGlyph(rng) {
+    return RAIN_POOL[(rng * RAIN_POOL.length) | 0];
+  }
 
   function Effects() {
-    this.drops = [];         // screen-space rain drops
-    this.dust = [];          // world-space ambient glyphs
-    this.particles = [];     // world-space particles
-    this.numbers = [];       // floating damage numbers
-    this.arcs = [];          // sword arc animations
-    this.glows = [];         // per-frame glow requests {x,y,r,color,seed}
+    this.drops = [];
+    this.dust = [];
+    this.particles = [];
+    this.numbers = [];
+    this.arcs = [];
+    this.glows = [];            /* {x,y,r,color} drawn into the FIELD */
     this.t = 0;
     this.wind = 0.4;
     this.baseWind = 0.4;
@@ -46,32 +55,29 @@
   };
 
   /* --------------------------------------------------------------- *
-   * Rain pool: keep a fixed pool, recycle drops that pass the bottom.
-   * layer: 0 far (dim, slow), 1 mid, 2 near (bright, fast, splashes)
+   * Rain pool. layer: 0 far drizzle, 1 mid chains, 2 near filaments
    * --------------------------------------------------------------- */
   Effects.prototype._spawnDrop = function (layer, cols, rows) {
     var speed, len, x, ground;
-    /* curtain: rain mass drifts slowly across the screen (focal falloff) */
-    var cx = cols * (0.5 + 0.34 * Math.sin(this.t * 0.13));
+    var cx = cols * (0.5 + 0.18 * Math.sin(this.t * 0.13));
     var gauss = (Math.random() + Math.random() + Math.random()) / 1.5 - 1;
     switch (layer) {
       case 0:
-        speed = RR.lerp(26, 40, Math.random());
+        speed = RR.lerp(22, 34, Math.random());
         len = 1 + (Math.random() * 2 | 0);
         x = Math.random() * (cols + 40) - 20;
         ground = rows * RR.lerp(0.3, 0.99, Math.random());
         break;
       case 1:
-        speed = RR.lerp(55, 80, Math.random());
-        len = 2 + (Math.random() * 2 | 0);
-        x = cx + gauss * cols * 0.42;
+        speed = RR.lerp(46, 70, Math.random());
+        len = 5 + (Math.random() * 6 | 0);
+        x = cx + gauss * cols * 0.52;
         ground = rows * RR.lerp(0.4, 0.99, Math.random());
         break;
       default:
-        speed = RR.lerp(95, 140, Math.random());
-        len = 6 + (Math.random() * 4 | 0);
-        x = cx + gauss * cols * 0.4;
-        /* most near drops land in the lower impact zone */
+        speed = RR.lerp(80, 126, Math.random());
+        len = 10 + (Math.random() * 16 | 0);
+        x = cx + gauss * cols * 0.5;
         ground = rows * (Math.random() < 0.7 ? RR.lerp(0.62, 1.0, Math.random()) : RR.lerp(0.1, 0.62, Math.random()));
         break;
     }
@@ -80,22 +86,21 @@
       x: x, y: Math.random() * rows - rows,
       speed: speed, len: len,
       ground: ground,
-      bright: Math.random()
+      bright: Math.random(),
+      chain: RAIN_POOL[(Math.random() * RAIN_POOL.length) | 0],   /* this drop's filament glyph */
+      mut: Math.random()          /* glyph mutation clock */
     };
   };
 
   Effects.prototype.ensurePools = function (cols, rows) {
+    var want = 0;
     if (this.rainEnabled) {
-      /* gusts: near-layer density breathes over time */
       var gust = 0.85 + 0.3 * Math.sin(this.t * 0.45) + 0.12 * Math.sin(this.t * 1.7);
-      var want = Math.round((60 * this.density)       /* far  */
-                          + (110 * this.density)       /* mid  */
-                          + (210 * this.density * gust)); /* near */
-    } else {
-      var want = 0;
+      want = Math.round((46 * this.density)
+                       + (84 * this.density)
+                       + (46 * this.density * gust));
     }
-    /* layer pattern: near-heavy [2,2,1,2,1,0] */
-    var PATTERN = [2, 2, 1, 2, 1, 0];
+    var PATTERN = [2, 2, 1, 2, 1, 0, 2, 1];
     while (this.drops.length < want) {
       var layer = PATTERN[this.drops.length % PATTERN.length];
       var d = this._spawnDrop(layer, cols, rows);
@@ -105,23 +110,22 @@
     while (this.drops.length > want) this.drops.pop();
   };
 
-  /* --------------------------------------------------------------- *
-   * Ambient dust: world-anchored glyph field with slow drift + parallax
-   * --------------------------------------------------------------- */
+  /* Ambient data-dust: world-anchored dim alphanumeric scatter (the
+   * "streaming data" texture from the reference). */
   Effects.prototype.ensureDust = function (worldW, worldH) {
-    var want = 90;
+    var want = 70;
     while (this.dust.length < want) {
       this.dust.push({
         x: Math.random() * worldW, y: Math.random() * worldH,
         vx: RR.lerp(-0.4, 0.2, Math.random()), vy: RR.lerp(0.05, 0.5, Math.random()),
-        ch: DUST_CHARS[(Math.random() * DUST_CHARS.length) | 0],
+        ch: DUST_POOL[(Math.random() * DUST_POOL.length) | 0],
         seed: Math.random()
       });
     }
   };
 
   /* --------------------------------------------------------------- *
-   * Particles
+   * Particles / numbers / arcs / glow requests
    * --------------------------------------------------------------- */
   Effects.prototype.spawn = function (opts) {
     if (this.particles.length > 460) return;
@@ -132,8 +136,7 @@
       ch: opts.ch || '*',
       color: opts.color || '#bfe8e0',
       gravity: opts.gravity || 0,
-      drag: opts.drag || 0,
-      scale: opts.scale || 1
+      drag: opts.drag || 0
     });
   };
 
@@ -159,14 +162,12 @@
     this.numbers.push({ x: x, y: y, text: String(text), color: color, big: !!big, life: 0, maxLife: 0.9 });
   };
 
-  /* Sword arc: dir in radians, animates outward sweep */
   Effects.prototype.slashArc = function (x, y, dir, color, crit) {
     this.arcs.push({ x: x, y: y, dir: dir, life: 0, maxLife: crit ? 0.26 : 0.2, color: color || '#dff4ee', crit: !!crit });
   };
 
-  /* Lantern glow request (drawn this frame) */
-  Effects.prototype.glow = function (x, y, r, color, seed) {
-    this.glows.push({ x: x, y: y, r: r, color: color, seed: seed || 0 });
+  Effects.prototype.glow = function (x, y, r, color) {
+    this.glows.push({ x: x, y: y, r: r, color: color });
   };
 
   /* --------------------------------------------------------------- *
@@ -175,31 +176,25 @@
   Effects.prototype.update = function (dt, r, world, game) {
     this.t += dt;
     var cols = RR.COLS, rows = RR.ROWS;
-
-    /* wind: one steady diagonal, only gentle breathing (the reference
-     * videos keep a consistent slant so streaks read as wind-driven) */
     this.wind = this.baseWind + Math.sin(this.t * 0.2) * 0.06;
 
     this.ensurePools(cols, rows);
     if (world) this.ensureDust(world.w, world.h);
 
-    /* camera delta for parallax */
     var camDX = r.cam.x - this._camX, camDY = r.cam.y - this._camY;
     this._camX = r.cam.x; this._camY = r.cam.y;
-
-    var windPx = this.wind * 26;
 
     for (var i = 0; i < this.drops.length; i++) {
       var d = this.drops[i];
       var par = d.layer === 2 ? 1 : (d.layer === 1 ? 0.55 : 0.22);
       d.y += d.speed * dt * rows / 34;
-      d.x += windPx * d.speed * dt * 0.01 * (0.4 + par * 0.6);
+      d.x += this.wind * d.speed * dt * 0.012 * (0.4 + par * 0.6);
       d.x -= camDX * par;
       if (d.layer !== 2) d.y -= camDY * par * 0.5;
+      d.mut += dt;
       if (d.y > d.ground || d.y > rows + 4) {
         if (d.layer === 2 && d.y > d.ground && d.ground > rows * 0.5 && Math.random() < 0.8) {
           var wx = r.screenToWorld(d.x, d.ground);
-          /* multi-glyph splash burst (impact zone reads as wet ground) */
           var n = 3 + (Math.random() * 3 | 0);
           for (var sp = 0; sp < n; sp++) {
             this.spawn({
@@ -211,29 +206,25 @@
               color: Math.random() < 0.3 ? '#d8f4ec' : '#9fd4c8', gravity: 16
             });
           }
-          /* expanding ripple ring where the drop lands */
           this.spawn({
             x: wx.x, y: wx.y, vx: 0, vy: 0, maxLife: 0.45,
             ch: '\u2248', color: '#7fbfa8', gravity: 0
           });
         }
-        /* recycle: fresh position across the screen (wind drift must NOT
-         * accumulate across recycles or drops pile up off-screen) */
         var nd = this._spawnDrop(d.layer, cols, rows);
         nd.y = -nd.len - Math.random() * 4;
         this.drops[i] = nd;
       }
     }
 
-    /* dust drift */
     for (var k = 0; k < this.dust.length; k++) {
       var du = this.dust[k];
       du.x += du.vx * dt; du.y += du.vy * dt;
+      if (!world) continue;
       if (du.x < 0) du.x += world.w; if (du.x > world.w) du.x -= world.w;
       if (du.y < 0) du.y += world.h; if (du.y > world.h) du.y -= world.h;
     }
 
-    /* particles */
     for (var p = this.particles.length - 1; p >= 0; p--) {
       var pt = this.particles[p];
       pt.life += dt;
@@ -243,21 +234,18 @@
       pt.x += pt.vx * dt; pt.y += pt.vy * dt;
     }
 
-    /* damage numbers */
-    for (var n = this.numbers.length - 1; n >= 0; n--) {
-      var num = this.numbers[n];
+    for (var n2 = this.numbers.length - 1; n2 >= 0; n2--) {
+      var num = this.numbers[n2];
       num.life += dt;
       num.y -= dt * 2.4;
-      if (num.life >= num.maxLife) this.numbers.splice(n, 1);
+      if (num.life >= num.maxLife) this.numbers.splice(n2, 1);
     }
 
-    /* arcs */
     for (var a = this.arcs.length - 1; a >= 0; a--) {
       this.arcs[a].life += dt;
       if (this.arcs[a].life >= this.arcs[a].maxLife) this.arcs.splice(a, 1);
     }
 
-    /* lightning */
     if (this.lightningCallback) {
       this.lightningTimer -= dt;
       if (this.lightningTimer <= 0) {
@@ -268,71 +256,67 @@
   };
 
   /* --------------------------------------------------------------- *
-   * Draw - called between entities and HUD, writes into renderer buffer
+   * FIELD pass: additive glows into the vector scene (before present)
    * --------------------------------------------------------------- */
-  /* Dust field pass - drawn BEFORE entities (under them) */
+  Effects.prototype.drawField = function (ctx, pal) {
+    if (!this.glows.length) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (var i = 0; i < this.glows.length; i++) {
+      var g = this.glows[i];
+      var flicker = 0.85 + 0.15 * Math.sin(this.t * 3.1 + i * 2.7);
+      var grad = ctx.createRadialGradient(g.x, g.y, 0, g.x, g.y, g.r);
+      var m = /^#([0-9a-f]{6})$/i.exec(g.color);
+      var rr = m ? parseInt(m[1].slice(0, 2), 16) : 255;
+      var gg = m ? parseInt(m[1].slice(2, 4), 16) : 220;
+      var bb = m ? parseInt(m[1].slice(4, 6), 16) : 150;
+      var inner = 'rgba(' + rr + ',' + gg + ',' + bb + ',' + (0.42 * flicker).toFixed(3) + ')';
+      grad.addColorStop(0, inner);
+      grad.addColorStop(0.55, 'rgba(' + rr + ',' + gg + ',' + bb + ',' + (0.10 * flicker).toFixed(3) + ')');
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(g.x, g.y, g.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+    this.glows.length = 0;
+  };
+
+  /* --------------------------------------------------------------- *
+   * Overlay passes (into the cell buffer, before present)
+   * --------------------------------------------------------------- */
   Effects.prototype.drawDust = function (r, pal) {
     pal = pal || {};
+    if (!this.dust.length) return;
     var left = r.camLeft(), top = r.camTop();
     for (var i = 0; i < this.dust.length; i++) {
       var du = this.dust[i];
       var sx = (du.x - left) | 0, sy = (du.y - top) | 0;
       if (sx < -1 || sx > RR.COLS || sy < -1 || sy > RR.ROWS) continue;
       var tw = 0.5 + 0.5 * Math.sin(this.t * 0.8 + du.seed * 9);
-      r.scrAlpha(sx, sy, du.ch, pal.dust || '#3a4a55', 0.18 + tw * 0.22);
+      r.scrAlpha(sx, sy, du.ch, pal.dust || '#3a4a55', 0.10 + tw * 0.14);
     }
   };
 
-  /* Main effects pass - drawn AFTER entities: glows, particles, arcs, numbers */
   Effects.prototype.draw = function (r, pal) {
     pal = pal || {};
-    var cols = RR.COLS, rows = RR.ROWS;
-    var i, d, pt;
-
-    /* far & mid rain (behind terrain: skip - we draw rain AFTER entities so
-     * near rain occludes them like the videos; far/mid drawn here first for
-     * depth would double-draw, so instead: draw far dust first) */
-
     var left = r.camLeft(), top = r.camTop();
 
-    /* lantern glows (under everything bright, additive feel) */
-    for (i = 0; i < this.glows.length; i++) {
-      var g = this.glows[i];
-      var gx0 = Math.max(left, (g.x - g.r) | 0), gx1 = Math.min(left + cols, (g.x + g.r + 1) | 0);
-      var gy0 = Math.max(top, (g.y - g.r) | 0), gy1 = Math.min(top + rows, (g.y + g.r + 1) | 0);
-      for (var gy = gy0; gy < gy1; gy++) {
-        for (var gx = gx0; gx < gx1; gx++) {
-          var ddx = gx - g.x, ddy = gy - g.y;
-          var dd = Math.sqrt(ddx * ddx + ddy * ddy);
-          if (dd > g.r) continue;
-          var a = (1 - dd / g.r);
-          a = a * a * 0.55 * (0.8 + 0.2 * Math.sin(this.t * 2.2 + gx * 0.7 + gy));
-          if (a < 0.1) continue;
-          var h = RR.hash2(gx, gy, 7);
-          if (h < a * 0.9) {
-            var chi = (h * 977) % GLOW_CHARS.length;
-            r.scrAlpha(gx, gy, GLOW_CHARS[chi | 0], g.color, a);
-          }
-        }
-      }
-    }
-    this.glows.length = 0;
-
     /* particles */
-    for (i = 0; i < this.particles.length; i++) {
-      pt = this.particles[i];
+    for (var i = 0; i < this.particles.length; i++) {
+      var pt = this.particles[i];
       var a2 = 1 - pt.life / pt.maxLife;
       r.scrAlpha((pt.x - left) | 0, (pt.y - top) | 0, pt.ch, pt.color, a2);
     }
 
     /* sword arcs */
-    for (i = 0; i < this.arcs.length; i++) {
-      var arc = this.arcs[i];
+    for (var i2 = 0; i2 < this.arcs.length; i2++) {
+      var arc = this.arcs[i2];
       var prog = arc.life / arc.maxLife;
       var radius = RR.lerp(1.6, 4.1, prog);
-      var spread = 0.95;
       for (var s = -3; s <= 3; s++) {
-        var ang = arc.dir + s * (spread / 3) * (0.6 + prog * 0.4);
+        var ang = arc.dir + s * (0.95 / 3) * (0.6 + prog * 0.4);
         var px = arc.x + Math.cos(ang) * radius;
         var py = arc.y + Math.sin(ang) * radius * 0.62;
         var ch = s % 2 === 0 ? (arc.crit ? '@' : ')') : (arc.crit ? '*' : '/');
@@ -348,8 +332,8 @@
     }
 
     /* damage numbers */
-    for (i = 0; i < this.numbers.length; i++) {
-      var num = this.numbers[i];
+    for (var i3 = 0; i3 < this.numbers.length; i3++) {
+      var num = this.numbers[i3];
       var a3 = 1 - num.life / num.maxLife;
       var sx2 = (num.x - left) | 0, sy2 = (num.y - top) | 0;
       var txt = num.text;
@@ -360,60 +344,60 @@
     }
   };
 
-  /* Ground impact zone: persistent animated splash shimmer along the
-   * bottom of the screen where the rain visibly LANDS. Screen-space so it
-   * always reads as foreground water regardless of camera. */
-  Effects.prototype.drawImpactZone = function (r, pal) {
+  /* --------------------------------------------------------------- *
+   * THE RAIN: glyph filaments as overlay cells.
+   * Called BEFORE present, after entities, so near rain passes in front
+   * of the glyph-rendered world.
+   * --------------------------------------------------------------- */
+  Effects.prototype.drawRain = function (r, pal) {
     if (!this.rainEnabled) return;
-    var rows = RR.ROWS, cols = RR.COLS;
-    var base = pal.rainMid || '#6fae9a';
-    for (var y = Math.floor(rows * 0.78); y < rows; y++) {
-      var depth = (y - rows * 0.78) / (rows * 0.22); /* 0..1 into the zone */
-      var p = 0.14 + depth * 0.34;
-      for (var x = 0; x < cols; x++) {
-        var h = RR.hash2(x, y, 1717);
-        if (h > p) continue;
-        var ph = (Math.sin(this.t * (2.4 + h * 3) + x * 0.8 + y * 1.7) + 1) / 2;
-        if (ph < 0.35) continue;
-        var ch = ph > 0.85 ? 'o' : (ph > 0.6 ? '\u00b7' : (h > 0.5 ? '.' : '`'));
-        var shadeF = 0.45 + ph * 0.6 + depth * 0.25;
-        r.scr(x, y, ch, RR.shade(base, Math.min(1.3, shadeF)));
+    var rows = RR.ROWS;
+    var far = pal.rainFar || '#3d5a52';
+    var mid = pal.rainMid || '#6fae9a';
+    var near = pal.rainNear || '#9fd4c8';
+
+    for (var i = 0; i < this.drops.length; i++) {
+      var d = this.drops[i];
+      var hx = d.x | 0;
+      if (d.layer === 0) {
+        var c = FAR_CHARS[(d.bright * FAR_CHARS.length) | 0] || ';';
+        r.scr(hx, d.y | 0, c, RR.shade(far, 0.55 + d.bright * 0.3));
+        if (d.len > 2) r.scr((hx - this.wind * 0.8) | 0, (d.y - 1) | 0, ',', RR.shade(far, 0.5));
+      } else if (d.layer === 1) {
+        /* mid: teal chains - ONE repeated curl glyph per drop so filaments
+         * read as continuous vertical letter-chains like the reference */
+        for (var m = 0; m < d.len; m++) {
+          var px = (hx - this.wind * m * 0.9) | 0, py = (d.y - m) | 0;
+          if (py < -1 || py > rows) break;
+          var mutate = RR.hash2(d.x * 7 | 0, (py + this.t * 3) | 0, 99) > 0.93;
+          var isHead = m === 0;
+          r.scrAlpha(px, py, isHead ? '@' : (mutate ? dropGlyph((py * 0.37 + d.mut) % 1) : d.chain),
+            isHead ? RR.shade(mid, 1.4) : RR.shade(mid, 0.95 - m * 0.03),
+            1 - m / (d.len + 2));
+        }
+      } else {
+        /* near: bright white-green filaments, repeated chain glyph bodies
+         * with occasional mutation - the "matrix" falling-letter look */
+        var headGlow = d.bright > 0.6;
+        for (var k = 0; k < d.len; k++) {
+          var px2 = (hx - this.wind * k * 1.25) | 0, py2 = (d.y - k) | 0;
+          if (py2 < -2 || py2 > rows + 1) break;
+          var mutSeed = (d.bright * 7 + k * 13.7 + (d.mut * 2 | 0)) % 1;
+          var mutate2 = RR.hash2((d.x | 0) * 3, (py2 + this.t * 2) | 0, 55) > 0.9;
+          var ch = k === 0 ? (headGlow ? '@' : d.chain)
+                 : mutate2 ? dropGlyph(mutSeed)
+                 : d.chain;
+          var fade = 1 - (k / d.len) * 0.72;
+          var col = k === 0 ? (headGlow ? '#eefcf8' : '#d0efe6')
+                  : k < 3 ? '#c8ecdc'
+                  : RR.shade(near, 0.85 - k * 0.015);
+          r.scrAlpha(px2, py2, ch, col, fade);
+        }
       }
     }
   };
 
-  /* Rain layers drawn on top of entities (after effects.draw) */
-  Effects.prototype.drawRain = function (r, pal, everyNth) {
-    if (!this.rainEnabled) return;
-    var rows = RR.ROWS;
-    var step = everyNth || 1;
-    for (var i = 0; i < this.drops.length; i += step) {
-      var d = this.drops[i];
-      if (d.layer === 0) {
-        /* far: mist dim, single glyph + tiny tail */
-        var c = RAIN_FAR_CHARS[(d.bright * RAIN_FAR_CHARS.length) | 0] || ';';
-        r.scr(d.x | 0, d.y | 0, c, RR.shade(pal.rainFar || '#3d5a52', 0.8 + d.bright * 0.5));
-        if (d.len > 2) r.scr((d.x - this.wind * 0.8) | 0, (d.y - 1) | 0, ',', RR.shade(pal.rainFar || '#3d5a52', 0.65));
-      } else if (d.layer === 1) {
-        /* mid: clear teal streaks */
-        var head = d.bright > 0.55 ? '@' : '\\';
-        var mid = pal.rainMid || '#6fae9a';
-        r.scr(d.x | 0, d.y | 0, head, d.bright > 0.55 ? '#cfeee4' : RR.shade(mid, 1.05));
-        for (var m = 1; m < Math.min(d.len, 3); m++) {
-          r.scr((d.x - this.wind * m) | 0, (d.y - m) | 0, m % 2 ? '\\' : '|', RR.shade(mid, 0.92 - m * 0.1));
-        }
-      } else if (!everyNth) {
-        /* near: the stars of the show - long bright motion-blur streaks
-         * with white heads, clearly bigger than everything behind them */
-        var bright = '#b8e4d8';
-        r.scr(d.x | 0, d.y | 0, d.bright > 0.45 ? '@' : '\\', d.bright > 0.45 ? '#eefcf8' : '#d0efe6');
-        for (var k = 1; k < d.len; k++) {
-          var px = (d.x - this.wind * k * 1.3) | 0, py = (d.y - k) | 0;
-          r.scr(px, py, '\\', RR.shade(bright, Math.max(0.6, 0.95 - k * 0.045)));
-        }
-      }
-    }
-  };
+  var FAR_CHARS = [';', ',', '\'', ':', '.', '`'];
 
   RR.Effects = Effects;
 

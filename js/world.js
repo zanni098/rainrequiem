@@ -1,7 +1,8 @@
 /* ============================================================================
- * RAINREQUIEM - world.js
- * Chapter terrains: deterministic seeded ground glyph-textures, prop
- * placement, spawn tables, story triggers and per-chapter palettes.
+ * RAINREQUIEM - world.js  (v2)
+ * Chapter construction: props, spawns, story triggers, NPCs, boss arenas
+ * and per-chapter palettes. Visual ground/sky painting lives in scenes.js;
+ * colliders use the art library's prop sizes.
  *
  * Palettes are derived from the reference videos:
  *   ch1 teal rain field, ch2 lantern-warm village, ch3 lavender orchard
@@ -11,66 +12,65 @@
   'use strict';
   var RR = root.RR = root.RR || {};
 
-  var GROUND_CHARS = ['.', ':', ';', ',', '\u00b7', '`', '\'', '-'];
-  var STONE_CHARS = ['o', 'O', '0', '%', 'o'];
-  var TUFT_CHARS = ['~', '"', '\'', '`', ',', ';'];
-  var WALL_CHARS = ['&', '%', '8', 'Q', 'B', '0', '#', 'd', 'a', 'o'];
-  var PUDDLE_CHARS = ['~', '-', '\u2248', '~'];
-
   var PALETTES = {
     road: {
-      bgTop: '#04080e', bgMid: '#081016', bgBot: '#0c141a',
-      ground: '#2e4a44', groundBright: '#3e6058', groundDim: '#1e332e',
+      bgTop: '#03070c', bgMid: '#071014', bgBot: '#0b1218', horizon: '#0e1a1c',
+      ground: '#33584c', groundBright: '#4c7a6a', groundDim: '#22423a', groundFar: '#0e1a1e',
       amb1: '#101d1a', amb2: '#173028', amb3: '#1f4038',
       tuft: '#2e5a4a', tuftBright: '#60c8a0',
-      stone: '#39544e', path: '#4c4438', pathBright: '#5c5444',
-      puddle: '#1c3038',
+      stone: '#39544e', path: '#554b3e', pathBright: '#6b6050',
+      puddle: '#1c3038', puddleBright: '#2e525c',
       rainNear: '#9fd4c8', rainMid: '#6fae9a', rainFar: '#3d5a52',
-      dust: '#35504e', wall: '#1e333c', wallBright: '#33505c',
+      dust: '#35504e', wall: '#0d1618', wallBright: '#1e333c',
+      ridgeFar: '#0c171d', ridgeNear: '#11232a', curtain: 'rgba(96,150,142,0.16)',
       ui: '#9fd4c8', uiDim: '#4a6a62'
     },
     village: {
-      bgTop: '#05080e', bgMid: '#0a1016', bgBot: '#10161e',
-      ground: '#38443e', groundBright: '#4d5a50', groundDim: '#26322c',
+      bgTop: '#04070d', bgMid: '#091016', bgBot: '#0f151d', horizon: '#141c20',
+      ground: '#3d5048', groundBright: '#5e7466', groundDim: '#2a3c34', groundFar: '#0f181e',
       amb1: '#121c16', amb2: '#1a2a20', amb3: '#233828',
       tuft: '#33584c', tuftBright: '#55a88c',
-      stone: '#44524c', path: '#544a3c', pathBright: '#685c4a',
-      puddle: '#223644',
+      stone: '#44524c', path: '#5c5244', pathBright: '#726550',
+      puddle: '#223644', puddleBright: '#354f60',
       rainNear: '#9fd4c8', rainMid: '#6fae9a', rainFar: '#3d5a52',
-      dust: '#42505c', wall: '#2e3944', wallBright: '#465664',
+      dust: '#42505c', wall: '#131a20', wallBright: '#2a3a46',
+      ridgeFar: '#0c151b', ridgeNear: '#111f26', curtain: 'rgba(96,150,142,0.16)',
       ui: '#ffd9a0', uiDim: '#8a6a4a'
     },
     orchard: {
-      bgTop: '#090812', bgMid: '#0f0c18', bgBot: '#141021',
-      ground: '#463e63', groundBright: '#584e7c', groundDim: '#312a49',
+      bgTop: '#070610', bgMid: '#0d0a16', bgBot: '#120e1e', horizon: '#191226',
+      ground: '#585088', groundBright: '#766cb0', groundDim: '#3c3468', groundFar: '#1c1430',
       amb1: '#181430', amb2: '#221c3e', amb3: '#2c2450',
       tuft: '#5c3a94', tuftBright: '#8058c0',
-      stone: '#544c74', path: '#4c4058', pathBright: '#5e5068',
-      puddle: '#241e3c',
+      stone: '#544c74', path: '#584c64', pathBright: '#6e6078',
+      puddle: '#241e3c', puddleBright: '#3a3160',
       rainNear: '#9fd4c8', rainMid: '#6fae9a', rainFar: '#3d5a52',
-      dust: '#574e78', wall: '#3a3352', wallBright: '#524a70',
+      dust: '#574e78', wall: '#141024', wallBright: '#2a2440',
+      ridgeFar: '#120e1e', ridgeNear: '#191430', curtain: 'rgba(120,140,180,0.14)',
       ui: '#ffb050', uiDim: '#8a5a30'
     },
     field: {
-      bgTop: '#03050a', bgMid: '#060a10', bgBot: '#0a0f16',
-      ground: '#25333a', groundBright: '#35484f', groundDim: '#18242a',
+      bgTop: '#02040a', bgMid: '#050a10', bgBot: '#090f16', horizon: '#0d1620',
+      ground: '#2b4450', groundBright: '#40616e', groundDim: '#1c2f38', groundFar: '#0c161c',
       amb1: '#0d181d', amb2: '#13232a', amb3: '#1a2f36',
       tuft: '#2e5a4a', tuftBright: '#4a8a70',
-      stone: '#313f48', path: '#3c3630', pathBright: '#4c453c',
-      puddle: '#16262e',
+      stone: '#313f48', path: '#4a443a', pathBright: '#5c5548',
+      puddle: '#16262e', puddleBright: '#28424e',
       rainNear: '#c8e8e0', rainMid: '#7fbfa8', rainFar: '#43605a',
-      dust: '#2c3a46', wall: '#1e2932', wallBright: '#32404a',
+      dust: '#2c3a46', wall: '#0d151c', wallBright: '#1c2932',
+      ridgeFar: '#0a1116', ridgeNear: '#0e1a20', curtain: 'rgba(110,160,150,0.18)',
       ui: '#c8e8e0', uiDim: '#5a7a72'
     },
     gate: {
-      bgTop: '#04070f', bgMid: '#080e18', bgBot: '#0d1420',
-      ground: '#293745', groundBright: '#3a4c5c', groundDim: '#1c2833',
+      bgTop: '#03060e', bgMid: '#070d16', bgBot: '#0c1320', horizon: '#101a26',
+      ground: '#31485c', groundBright: '#4a6a84', groundDim: '#22394c', groundFar: '#0e1826',
       amb1: '#101a24', amb2: '#16242f', amb3: '#1d2f3c',
       tuft: '#39625a', tuftBright: '#5cb8ac',
-      stone: '#34404c', path: '#44484e', pathBright: '#565c64',
-      puddle: '#1c2e40',
+      stone: '#34404c', path: '#4e5258', pathBright: '#646a72',
+      puddle: '#1c2e40', puddleBright: '#31485e',
       rainNear: '#b8e4dc', rainMid: '#7fbfa8', rainFar: '#43605a',
-      dust: '#35455a', wall: '#22303c', wallBright: '#39505e',
+      dust: '#35455a', wall: '#101a24', wallBright: '#26364a',
+      ridgeFar: '#0a121a', ridgeNear: '#101c28', curtain: 'rgba(110,170,170,0.17)',
       ui: '#9fe8dc', uiDim: '#4a6a66'
     }
   };
@@ -79,21 +79,17 @@
     var o = opts || {};
     return {
       name: name, x: x, y: y,
-      frame: o.frame || 0, anim: o.anim || null,
       solid: !!o.solid, light: !!o.light,
-      glow: o.glow || null,          /* {r, color} */
-      interact: o.interact || null,  /* story trigger id on E */
+      glow: o.glow || null,
+      interact: o.interact || null,
       halfSolid: !!o.halfSolid
     };
   }
 
   /* --------------------------------------------------------------- *
-   * Chapter builders. Spawns reference entity types from entities.js.
-   * Triggers fire once when the player enters their rect.
+   * Chapter builders
    * --------------------------------------------------------------- */
   function buildRoad(w) {
-    var rng = RR.Rng(1337);
-    /* shrine at the start */
     w.props.push(prop('prop_banner', 6, 12, { solid: true }));
     w.props.push(prop('prop_lantern_lit', 10, 20, { light: true, glow: { r: 5.5, color: '#ffb050' }, interact: 'lantern_road_start' }));
     for (var x = 24; x < w.w - 20; x += 1) {
@@ -121,17 +117,16 @@
       { x1: 322, x2: 340, y1: 0, y2: 999, id: 'road_end', once: true }
     ];
     w.npcs = [
-      { id: 'orven', sprite: 'npc_orven', x: 20, y: 26 }
+      { id: 'orven', sprite: 'npc_orven', x: 20, y: 26, dir: 1 }
     ];
     w.bossArena = { x1: 336, x2: 340, type: null };
   }
 
   function buildVillage(w) {
-    var rng = RR.Rng(8842);
-    w.props.push(prop('prop_house', 30, 4, { solid: true, glow: { r: 6, color: '#ffbf60' } }));
-    w.props.push(prop('prop_house', 52, 6, { solid: true, glow: { r: 6, color: '#ffbf60' } }));
-    w.props.push(prop('prop_house', 112, 4, { solid: true, glow: { r: 6, color: '#ffbf60' } }));
-    w.props.push(prop('prop_house', 132, 7, { solid: true, glow: { r: 6, color: '#ffbf60' } }));
+    w.props.push(prop('prop_house', 30, 4, { solid: true }));
+    w.props.push(prop('prop_house', 52, 6, { solid: true }));
+    w.props.push(prop('prop_house', 112, 4, { solid: true }));
+    w.props.push(prop('prop_house', 132, 7, { solid: true }));
     w.props.push(prop('prop_loom', 100, 26, { solid: true }));
     w.props.push(prop('prop_lantern_lit', 90, 28, { light: true, glow: { r: 6.5, color: '#ffb050' }, interact: 'lantern_village' }));
     for (var fx = 170; fx <= 262; fx += 7) {
@@ -152,9 +147,9 @@
       { x1: 286, x2: 300, y1: 0, y2: 999, id: 'village_end', once: true }
     ];
     w.npcs = [
-      { id: 'marek', sprite: 'npc_marek', x: 62, y: 30 },
-      { id: 'seli', sprite: 'npc_seli', x: 98, y: 30 },
-      { id: 'pip', sprite: 'npc_pip', x: 142, y: 28 }
+      { id: 'marek', sprite: 'npc_marek', x: 62, y: 30, dir: -1 },
+      { id: 'seli', sprite: 'npc_seli', x: 98, y: 30, dir: 1 },
+      { id: 'pip', sprite: 'npc_pip', x: 142, y: 28, dir: -1 }
     ];
   }
 
@@ -237,7 +232,6 @@
   }
 
   var BUILDERS = [buildRoad, buildVillage, buildOrchard, buildField, buildGate];
-  var KEYS = ['road', 'village', 'orchard', 'field', 'gate'];
 
   RR.World = {
     PALETTES: PALETTES,
@@ -247,91 +241,12 @@
         id: chapterId, key: cfg.key, name: cfg.name, seed: cfg.seed,
         w: cfg.width, h: 56,
         props: [], spawns: [], triggers: [], npcs: [], bossArena: null,
-        fired: {}
+        fired: {},
+        rainDensity: cfg.rainDensity, wind: cfg.wind, thunder: !!cfg.thunder
       };
       BUILDERS[chapterId](w);
       w.palette = PALETTES[cfg.key];
       return w;
-    },
-
-    /* Ground cell for a world coordinate. Deterministic per (x,y,seed).
-     * Returns {ch, color} or null for void. */
-    ground: function (w, x, y, t) {
-      if (x < 0 || x >= w.w) return { ch: WALL_CHARS[(RR.hash2(x, y, w.seed) * WALL_CHARS.length) | 0], color: RR.shade(w.palette.wall, 0.7 + RR.hash2(x, y, 3) * 0.6) };
-      var pal = w.palette;
-      var h1 = RR.hash2(x, y, w.seed);
-      var h2 = RR.hash2(x, y, w.seed + 17);
-      var h3 = RR.hash2(x, y, w.seed + 41);
-
-      /* side wall curtains - dense glyph clusters like the video edges */
-      if (x < 4 || x > w.w - 5) {
-        if (h1 > 0.2) {
-          return { ch: WALL_CHARS[(h2 * WALL_CHARS.length) | 0],
-                   color: RR.shade(h3 > 0.7 ? pal.wallBright : pal.wall, 0.6 + h2 * 0.7) };
-        }
-        return null;
-      }
-
-      /* road band: a dirt path winding through the middle */
-      var pathCenter = w.h / 2 + Math.sin(x * 0.045 + w.seed) * 7;
-      if (Math.abs(y - pathCenter) < 3.2) {
-        if (h1 < 0.55) return { ch: GROUND_CHARS[(h2 * GROUND_CHARS.length) | 0],
-          color: RR.shade(h2 > 0.6 ? pal.pathBright : pal.path, 0.7 + h3 * 0.6) };
-        return null;
-      }
-
-      /* puddles: clustered (2x2) dark pools with bright animated ripples -
-       * the wet ground plane signature from the reference renders */
-      if (RR.hash2(x >> 1, y >> 1, w.seed + 5) > 0.93 && h1 > 0.3) {
-        var rip = (Math.sin(t * 2 + x * 0.9 + y) + 1) / 2;
-        var puddleChar = rip > 0.72 ? '\u2248' : PUDDLE_CHARS[(rip * PUDDLE_CHARS.length) | 0];
-        var puddleCol = rip > 0.72 ? pal.rainMid : pal.puddle;
-        return { ch: puddleChar, color: puddleCol };
-      }
-
-      /* wet sheen: bright horizontal streaks in the close (lower) band */
-      if (y > w.h * 0.66 && RR.hash2(x, y, w.seed + 61) > 0.90) {
-        return { ch: RR.hash2(x, y, w.seed + 62) > 0.5 ? '-' : '~',
-                 color: RR.shade(pal.ground, 1.35) };
-      }
-
-      /* scattered stones */
-      if (h2 > 0.945) {
-        return { ch: STONE_CHARS[(h3 * STONE_CHARS.length) | 0],
-                 color: RR.shade(pal.stone, 0.75 + h1 * 0.5) };
-      }
-
-      /* grass tufts - much denser in the lower (closer) rows */
-      var grassP = 0.24 + 0.34 * RR.clamp((y - 14) / 34, 0, 1);
-      if (h3 < grassP) {
-        var bright = h1 > 0.86;
-        return { ch: TUFT_CHARS[(h1 * TUFT_CHARS.length) | 0],
-                 color: RR.shade(bright ? pal.tuftBright : pal.tuft, 0.7 + h2 * 0.6) };
-      }
-
-      /* base scatter */
-      if (h1 < 0.30) {
-        return { ch: GROUND_CHARS[(h2 * GROUND_CHARS.length) | 0],
-                 color: RR.shade(h2 > 0.5 ? pal.groundBright : pal.ground, 0.6 + h3 * 0.55) };
-      }
-      return null;
-    },
-
-    /* Ambient dither pass: fills empty cells with dim glyph noise so the
-     * frame keeps 60%+ coverage like the reference videos. Three dimness
-     * tiers, deterministic per cell, weighted toward the lower (closer)
-     * rows so the world reads as a ground plane under an emptier sky. */
-    ambient: function (w, x, y) {
-      var h = RR.hash2(x, y, w.seed + 777);
-      var depth = RR.clamp((y - w.h * 0.25) / (w.h * 0.75), 0, 1);
-      var p = 0.38 + depth * 0.28;
-      if (h > p) return null;
-      var pal = w.palette;
-      var tier = RR.hash2(x, y, w.seed + 991);
-      var ch = GROUND_CHARS[(RR.hash2(x, y, w.seed + 313) * GROUND_CHARS.length) | 0];
-      if (tier < 0.55) return { ch: ch, color: pal.amb1 };
-      if (tier < 0.85) return { ch: ch, color: pal.amb2 };
-      return { ch: tier > 0.96 ? ':' : ch, color: pal.amb3 };
     },
 
     /* AABB colliders from props + world bounds */
@@ -341,7 +256,7 @@
       for (var i = 0; i < w.props.length; i++) {
         var p = w.props[i];
         if (!p.solid) continue;
-        var d = RR.Sprites.get(p.name);
+        var d = RR.Art ? RR.Art.ART_SIZES[p.name] : null;
         if (!d) continue;
         var ph = p.halfSolid ? d.h * 0.45 : d.h;
         if (x + r > p.x && x - r < p.x + d.w && y + r > p.y + (d.h - ph) && y - r < p.y + d.h) {

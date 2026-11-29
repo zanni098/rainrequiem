@@ -12,7 +12,7 @@ function check(name, cond) {
 }
 
 const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1100, height: 790 } });
+const page = await browser.newPage({ viewport: { width: 1060, height: 760 } });
 const errors = [];
 page.on('pageerror', e => { errors.push(String(e)); console.log('  !! PAGEERROR:', String(e).slice(0, 200)); });
 page.on('console', m => { if (m.type() === 'error') { errors.push(m.text()); console.log('  !! CONSOLE:', m.text().slice(0, 200)); } });

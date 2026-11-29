@@ -1,8 +1,11 @@
 /* ============================================================================
- * RAINREQUIEM - entities.js
- * Player, enemies, bosses, NPCs and projectiles. Combat uses 360-degree
- * directional attacks with arc sweeps, telegraphed enemy moves, i-frames,
- * knockback, hit-stop, crits, XP orbs and ember meter.
+ * RAINREQUIEM - entities.js  (v2 field edition)
+ * Player, enemies, bosses, NPCs and projectiles. Combat logic is unchanged
+ * from v1 (360-degree arc attacks, telegraphs, i-frames, knockback,
+ * hit-stop, crits, XP orbs, ember meter). Drawing is NEW: every entity is
+ * painted as a VECTOR SILHOUETTE into the scene canvas (RR.Art), which the
+ * field renderer turns into dense glyph masses with rim light and interior
+ * shading - the look of the reference footage.
  * ========================================================================== */
 (function (root) {
   'use strict';
@@ -10,7 +13,7 @@
   var P = RR.PLAYER;
 
   /* --------------------------------------------------------------- *
-   * Stats table
+   * Stats table (unchanged)
    * --------------------------------------------------------------- */
   var ENEMY_STATS = {
     hollow:      { hp: 26,  dmg: 8,  speed: 3.4, xp: 14, w: 9,  h: 13, touch: true  },
@@ -33,12 +36,12 @@
     this.game = game;
     this.x = 12; this.y = 28;
     this.vx = 0; this.vy = 0;
-    this.facing = 0;                 /* radians, last move dir */
+    this.facing = 0;
     this.hp = P.maxHp; this.maxHp = P.maxHp;
     this.ember = 40; this.maxEmber = P.emberMax;
     this.level = 1; this.xp = 0;
     this.stats = { vigor: 0, edge: 0, swift: 0 };
-    this.damp = 0;                   /* 0..1 memory erosion */
+    this.damp = 0;
     this.mounted = false;
     this.attackT = 0; this.attackCd = 0;
     this.dashT = 0; this.dashCd = 0; this.dashDir = 0;
@@ -50,8 +53,7 @@
   }
 
   Player.prototype.speed = function () {
-    var base = (this.mounted ? P.rideSpeed : P.walkSpeed) + this.stats.swift * P.speedPerSwift;
-    return base;
+    return (this.mounted ? P.rideSpeed : P.walkSpeed) + this.stats.swift * P.speedPerSwift;
   };
 
   Player.prototype.damage = function () {
@@ -71,7 +73,6 @@
     this.attackT = Math.max(0, this.attackT - dt);
     this.surgeT = Math.max(0, this.surgeT - dt);
 
-    /* ---- movement ---- */
     var mx = 0, my = 0;
     if (inp.held('left')) mx -= 1;
     if (inp.held('right')) mx += 1;
@@ -84,11 +85,10 @@
       this.facing = Math.atan2(my, mx);
     }
 
-    /* dash */
     if (inp.pressed('dash') && this.dashCd <= 0 && this.dashT <= 0) {
       this.dashT = P.dashTime;
       this.dashCd = P.dashCooldown + (this.mounted ? 0.15 : 0);
-      this.dashDir = moving ? this.facing : this.facing;
+      this.dashDir = this.facing;
       this.iFrames = Math.max(this.iFrames, P.dashIFrames);
       g.audio.sfx('dash');
       for (var tr = 0; tr < 8; tr++) {
@@ -113,14 +113,12 @@
       this.walkT = 0;
     }
 
-    /* attack */
     if (inp.pressed('attack') && this.attackCd <= 0) {
       this.attackCd = P.attackCooldown;
       this.attackT = 0.22;
       this.doAttack();
     }
 
-    /* lantern surge */
     if (inp.pressed('surge') && this.ember >= P.surgeCost) {
       this.ember -= P.surgeCost;
       this.surgeT = 0.5;
@@ -132,7 +130,6 @@
         chars: ['o', 'O', '@', '*', '\u00b7'], colors: ['#ffdf9a', '#ffb050', '#fff4d0'],
         spMin: 4, spMax: 14, lifeMin: 0.4, lifeMax: 0.9, gravity: -2
       });
-      /* damage + stun in radius */
       var dmgS = P.surgeDamage + this.stats.edge * 6;
       for (var ei = 0; ei < g.enemies.length; ei++) {
         var en = g.enemies[ei];
@@ -150,7 +147,6 @@
       }
     }
 
-    /* mount / dismount */
     if (inp.pressed('mount') && this.mountCd <= 0) {
       if (this.mounted) {
         this.mounted = false;
@@ -164,7 +160,6 @@
       this.mountCd = P.mountCooldown;
     }
 
-    /* integrate + collide */
     var nx = this.x + this.vx * dt;
     var ny = this.y + this.vy * dt;
     var rad = this.mounted ? 1.6 : 0.8;
@@ -173,13 +168,12 @@
     if (!RR.World.collides(g.world, this.x, ny, rad)) this.y = ny;
     else this.vy = 0;
 
-    /* arena walls during boss lock */
     var arena = g.world.bossArena;
     if (arena && arena.locked && arena.lockWalls) {
       this.x = RR.clamp(this.x, arena.x1 + 4, arena.x2 - 4);
     }
 
-    /* ---- damp: the rain erodes memory ---- */
+    /* damp: the rain erodes memory */
     var nearLight = this.nearLightRadius();
     if (nearLight > 0) {
       this.damp = Math.max(0, this.damp - RR.DAMP.clearRate * dt * (1 + nearLight));
@@ -196,8 +190,8 @@
     }
     if (this.damp < 0.95) this._hollowTick = false;
 
-    /* lantern glow follows the rider */
-    g.fx.glow(this.x, this.y, 4.2 + Math.sin(g.time * 3) * 0.3, '#ffcf70');
+    /* lantern glow follows the rider (field additive) */
+    g.fx.glow(this.x, this.y - 1, 4.6 + Math.sin(g.time * 3) * 0.3, '#ffb85e');
   };
 
   Player.prototype.nearLightRadius = function () {
@@ -232,7 +226,6 @@
         if (Math.random() < 0.3) g.audio.sfx('ember');
       }
     }
-    /* slash also clears hostile projectiles */
     for (var pi = g.projectiles.length - 1; pi >= 0; pi--) {
       var pr = g.projectiles[pi];
       if (!pr.hostile) continue;
@@ -282,56 +275,58 @@
     }
   };
 
-  Player.prototype.spriteName = function () {
-    if (this.mounted) {
-      if (this.dashT > 0 || Math.abs(this.vx) + Math.abs(this.vy) > 2) return 'mount_gallop';
-      return 'mount_idle';
-    }
-    if (this.hurtT > 0) return 'veyra_hurt';
-    if (this.attackT > 0) return 'veyra_attack';
-    if (this.dashT > 0) return 'veyra_dash';
-    if (Math.abs(this.vx) + Math.abs(this.vy) > 1.2) return 'veyra_walk';
-    return 'veyra_idle';
-  };
-
-  Player.prototype.animFrame = function () {
-    var name = this.spriteName();
-    var def = RR.Sprites.get(name);
-    if (!def) return 0;
-    if (name === 'veyra_idle') return (this.game.time * 2.2 | 0) % def.frames.length;
-    if (name === 'veyra_walk') return (this.walkT | 0) % def.frames.length;
-    if (name === 'mount_gallop') return (this.walkT | 0) % def.frames.length;
-    if (name === 'veyra_attack') return Math.min(def.frames.length - 1, ((0.22 - this.attackT) / 0.22 * def.frames.length) | 0);
-    return (this.game.time * 2 | 0) % def.frames.length;
-  };
-
-  Player.prototype.draw = function (r) {
-    var name = this.spriteName();
-    var def = RR.Sprites.get(name);
-    if (!def) return;
-    var gx = Math.round(this.x - def.w / 2);
-    var gy = Math.round(this.y - def.h / 2);
-    var flash = this.iFrames > 0 && (this.iFrames * 20 | 0) % 2 === 0 ? 0.7 : 0;
-    var flip = Math.cos(this.facing) < -0.05;
-    if (Math.abs(Math.cos(this.facing)) < 0.05) flip = this._lastFlip || false; else this._lastFlip = flip;
-    /* soft shadow */
-    for (var s = 0; s < def.w - 2; s++) r.scr(gx + 1 + s, gy + def.h, ',', '#10161c');
-    /* wet crimson reflection bleeding below (the rider's one warm color
-     * mirrors in the drowned ground like the reference videos) */
-    for (var rf = 0; rf < 2; rf++) {
-      var wob = Math.sin(this.game.time * 3 + rf * 1.4) * 1.2;
-      for (var rx = 2; rx < def.w - 3; rx++) {
-        if (RR.hash2(gx + rx, rf, 5) > 0.45) {
-          r.scrAlpha(gx + rx + wob, gy + def.h + 1 + rf, rf === 0 ? '~' : '\u00b7',
-            '#7a2424', 0.34 - rf * 0.14);
-        }
+  var _drawBody = function (sctx, scale) {
+    var dirX = Math.cos(this.facing);
+    var dir = dirX < -0.05 ? -1 : 1;
+    var spd = Math.abs(this.vx) + Math.abs(this.vy);
+    var self = this;
+    var draw = function () {
+      if (self.mounted) {
+        var gait = self.dashT > 0 || spd > 9 ? 2 : (spd > 1.2 ? 1 : 0);
+        RR.Art.rider(sctx, self.x, self.y, self.game.time, gait, dir,
+          { attack: self.attackT > 0 });
+      } else {
+        RR.Art.veyraFoot(sctx, self.x, self.y, self.game.time, spd > 1.2, dir,
+          { attack: self.attackT > 0, dash: self.dashT > 0 });
       }
+    };
+    if (scale && scale !== 1) {
+      sctx.save();
+      sctx.translate(this.x, this.y);
+      sctx.scale(scale, scale);
+      sctx.translate(-this.x, -this.y);
+      draw();
+      sctx.restore();
+    } else {
+      draw();
     }
-    RR.Sprites.draw(name, this.animFrame(), gx, gy, r.wr.bind(r), { flip: flip, flash: flash });
+  };
+
+  /* Vector draw into the scene canvas */
+  Player.prototype.draw = function (sctx) {
+    var g = this.game;
+    var blink = this.iFrames > 0 && ((this.iFrames * 20) | 0) % 2 === 0;
+    sctx.save();
+    if (blink) sctx.globalAlpha = 0.45;
+
+    /* wet-ground reflection: mirrored dim copy under the feet */
+    var groundY = this.y + (this.mounted ? 6.5 : 4.6);
+    if (this.y > 16) {
+      sctx.save();
+      sctx.globalAlpha = 0.16;
+      sctx.translate(0, groundY);
+      sctx.scale(1, -0.5);
+      sctx.translate(0, -groundY);
+      _drawBody.call(this, sctx, this.mounted ? 1.7 : 1);
+      sctx.restore();
+    }
+    _drawBody.call(this, sctx, this.mounted ? 1.7 : 1);
+    sctx.restore();
+
     /* cloak drips in the rain */
     if (Math.random() < 0.3) {
-      this.game.fx.spawn({
-        x: this.x + RR.lerp(-1, 1, Math.random()), y: this.y + def.h / 2 - 1,
+      g.fx.spawn({
+        x: this.x + RR.lerp(-1, 1, Math.random()), y: this.y + 3,
         vx: RR.lerp(-1, 1, Math.random()), vy: 2, maxLife: 0.3,
         ch: RR.Rng((Math.random() * 999) | 0).pick(['\u00b7', ',', '.']),
         color: '#8a3434', gravity: 6
@@ -339,8 +334,12 @@
     }
   };
 
+  Player.prototype._drawBody = function (sctx) {
+    _drawBody.call(this, sctx, this.mounted ? 1.7 : 1);
+  };
+
   /* --------------------------------------------------------------- *
-   * ENEMIES
+   * ENEMIES (logic unchanged)
    * --------------------------------------------------------------- */
   function spawnEnemy(game, type, x, y, opts) {
     var st = ENEMY_STATS[type];
@@ -390,7 +389,6 @@
       game.renderer.flashColor = '#fff4d0';
       game.audio.sfx('bossdie');
     }
-    /* XP orbs home to the player */
     var orbs = Math.min(5, 1 + (e.xp / 15 | 0));
     for (var i = 0; i < orbs; i++) {
       game.projectiles.push({
@@ -403,7 +401,6 @@
     game.story.onEnemyDead(e);
   }
 
-  /* --- per-type AI --- */
   function updateEnemy(game, e, dt) {
     if (e.dead) return;
     var pl = game.player;
@@ -419,36 +416,16 @@
 
     switch (e.type) {
       case 'hollow':
-      case 'firsthollow':
-        aiShambler(game, e, dt, d, dx, dy, aggro);
-        break;
-      case 'gribbet':
-        aiCritter(game, e, dt, d, dx, dy, aggro);
-        break;
-      case 'emberwraith':
-        aiWraith(game, e, dt, d, dx, dy, aggro);
-        break;
-      case 'thornhusk':
-        aiThorn(game, e, dt, d, dx, dy, aggro);
-        break;
-      case 'hollowrider':
-        aiRider(game, e, dt, d, dx, dy, aggro);
-        break;
-      case 'wisp':
-        aiWisp(game, e, dt, d, dx, dy, aggro);
-        break;
-      case 'sentinel':
-        aiSentinel(game, e, dt, d, dx, dy, aggro);
-        break;
-      case 'gardener':
-        aiGardener(game, e, dt, d, dx, dy);
-        break;
-      case 'cavalier':
-        aiCavalier(game, e, dt, d, dx, dy);
-        break;
-      case 'sun':
-        aiSun(game, e, dt, d, dx, dy);
-        break;
+      case 'firsthollow': aiShambler(game, e, dt, d, dx, dy, aggro); break;
+      case 'gribbet': aiCritter(game, e, dt, d, dx, dy, aggro); break;
+      case 'emberwraith': aiWraith(game, e, dt, d, dx, dy, aggro); break;
+      case 'thornhusk': aiThorn(game, e, dt, d, dx, dy, aggro); break;
+      case 'hollowrider': aiRider(game, e, dt, d, dx, dy, aggro); break;
+      case 'wisp': aiWisp(game, e, dt, d, dx, dy, aggro); break;
+      case 'sentinel': aiSentinel(game, e, dt, d, dx, dy, aggro); break;
+      case 'gardener': aiGardener(game, e, dt, d, dx, dy); break;
+      case 'cavalier': aiCavalier(game, e, dt, d, dx, dy); break;
+      case 'sun': aiSun(game, e, dt, d, dx, dy); break;
     }
     integrateEnemy(game, e, dt);
   }
@@ -460,7 +437,6 @@
     var rad = 0.8;
     if (!RR.World.collides(game.world, nx, e.y, rad)) e.x = nx; else e.vx = 0;
     if (!RR.World.collides(game.world, e.x, ny, rad)) e.y = ny; else e.vy = 0;
-    /* leash */
     if (e.type !== 'gardener' && e.type !== 'cavalier' && e.type !== 'sun') {
       var lx = e.x - e.home.x, ly = e.y - e.home.y;
       var ld = Math.sqrt(lx * lx + ly * ly);
@@ -473,10 +449,9 @@
   }
 
   function aiShambler(game, e, dt, d, dx, dy, aggro) {
-    /* states: idle -> chase -> windup -> strike -> recover */
     if (e.state === 'idle') {
       if (aggro) e.state = 'chase';
-      else { /* slow wander */
+      else {
         if (Math.random() < dt * 0.4) { e.dir = Math.random() < 0.5 ? 1 : -1; }
         e.vx = e.dir * e.speed * 0.25;
       }
@@ -505,7 +480,6 @@
       if (Math.random() < dt * 2) { e.vx = RR.lerp(-e.speed, e.speed, Math.random()); e.vy = RR.lerp(-e.speed * 0.5, e.speed * 0.5, Math.random()); }
       return;
     }
-    /* zig-zag hop toward player */
     if (e.t > 0.55) {
       e.t = 0;
       var ang = Math.atan2(dy, dx) + RR.lerp(-0.9, 0.9, Math.random());
@@ -514,7 +488,6 @@
   }
 
   function aiWraith(game, e, dt, d, dx, dy, aggro) {
-    /* drifts, keeps distance, throws embers */
     if (aggro) {
       var want = 11;
       var dir = d > want + 2 ? 1 : (d < want - 2 ? -1 : 0);
@@ -555,7 +528,6 @@
   }
 
   function aiRider(game, e, dt, d, dx, dy, aggro) {
-    /* charges horizontally across the field */
     if (e.state === 'idle') {
       if (aggro) { e.state = 'windup'; e.windup = 0.75; }
     } else if (e.state === 'windup') {
@@ -603,11 +575,7 @@
     }
   }
 
-  /* --------------------------------------------------------------- *
-   * BOSS 1: THE GARDENER
-   * Pattern: teleport-vines -> halo slam -> (66%/33%) summon wraiths.
-   * Vines telegraph with dim glyphs, then erupt.
-   * --------------------------------------------------------------- */
+  /* BOSS 1: THE GARDENER (unchanged logic) */
   function aiGardener(game, e, dt, d, dx, dy) {
     var pl = game.player;
     if (e.hp < e.maxHp * 0.66 && e.phase === 1) { e.phase = 2; summon(game, e, 1); }
@@ -620,7 +588,7 @@
       if (e.windup <= 0) {
         game.fx.burst(e.x, e.y, 14, { chars: ['@', '*', '\u00b7'], colors: ['#fff2c8', '#ffb050'], spMax: 8 });
         e.x = RR.clamp(pl.x + RR.lerp(-9, 9, Math.random()), game.world.bossArena.x1 + 6, game.world.bossArena.x2 - 6);
-        e.y = RR.clamp(pl.y + RR.lerp(-4, 4, Math.random()), 14, game.world.h - 10);
+        e.y = RR.clamp(pl.y + RR.lerp(-4, 4, Math.random()), 16, game.world.h - 10);
         game.fx.burst(e.x, e.y, 14, { chars: ['@', '*', '\u00b7'], colors: ['#fff2c8', '#ffb050'], spMax: 8 });
         game.audio.sfx('surge');
         e.state = 'vines'; e.t = 0;
@@ -634,7 +602,6 @@
         }
       }
     } else if (e.state === 'vines') {
-      /* telegraph then erupt each spot */
       var erupted = 0;
       for (var v = 0; v < e.vineSpots.length; v++) {
         var spot = e.vineSpots[v];
@@ -649,7 +616,6 @@
       }
       if (e.t > 2.2) { e.state = 'slam'; e.t = 0; }
     } else if (e.state === 'slam') {
-      /* halo slam: radial ring of light bolts */
       if (e.t > 0.6 && !e._slammed) {
         e._slammed = true;
         game.audio.sfx('surge');
@@ -665,8 +631,7 @@
       }
       if (e.t > 1.4) { e.state = 'idle'; e._slammed = false; e.t = 0; }
     }
-    /* halo glow */
-    game.fx.glow(e.x, e.y, 6.5, '#ffdf9a');
+    game.fx.glow(e.x, e.y - 3, 6.5, '#ffdf9a');
   }
 
   function summon(game, e, n) {
@@ -677,10 +642,7 @@
     }
   }
 
-  /* --------------------------------------------------------------- *
-   * BOSS 2: THE PALE CAVALIERS (twin mounted duel)
-   * Charge across the arena in telegraphed lanes, then sweep-slash.
-   * --------------------------------------------------------------- */
+  /* BOSS 2: THE PALE CAVALIERS (unchanged) */
   function aiCavalier(game, e, dt, d, dx, dy) {
     var pl = game.player;
     var allies = game.enemies.filter(function (o) { return o.type === 'cavalier' && !o.dead; });
@@ -693,7 +655,6 @@
       e.dir = pl.x > e.x ? 1 : -1;
     } else if (e.state === 'lane') {
       e.windup -= dt;
-      /* align to the lane */
       e.vy = (e.laneY - e.y) * 3;
       e.vx = e.dir * 1.2;
       if (e.windup <= 0) { e.state = 'charge'; e.t = 0; game.audio.sfx('gallop'); }
@@ -714,12 +675,7 @@
     game.fx.glow(e.x, e.y, 3.5, '#d8dce0');
   }
 
-  /* --------------------------------------------------------------- *
-   * BOSS 3: THE MOURNING SUN
-   * Hovers at the arena top. Patterns rotate: tearfall columns, grief
-   * words that drift at the player, corona pulse rings. Phase 2 at 50%
-   * adds spiral weeping and faster tempo.
-   * --------------------------------------------------------------- */
+  /* BOSS 3: THE MOURNING SUN (unchanged) */
   function aiSun(game, e, dt, d, dx, dy) {
     var pl = game.player;
     var arena = game.world.bossArena;
@@ -730,7 +686,6 @@
       game.renderer.shake(3, 0.6);
       game.story.say(['THE SUN REMEMBERS EVERY NAME THE RAIN HAS TAKEN.']);
     }
-    /* hover drift */
     e.x = arena.x1 + (arena.x2 - arena.x1) / 2 + Math.sin(e.t * 0.4) * (18 + e.phase * 4);
     e.y = 22 + Math.sin(e.t * 0.7) * 2;
 
@@ -741,7 +696,7 @@
       e.pattern = ((e.pattern || 0) + 1) % (e.phase === 2 ? 4 : 3);
       var words = ['FORGOT', 'DROWNED', 'ALONE', 'COLD', 'NAMELESS'];
       switch (e.pattern) {
-        case 0: /* tearfall columns */
+        case 0:
           for (var i = 0; i < (e.phase === 2 ? 5 : 3); i++) {
             var tx = RR.clamp(pl.x + RR.lerp(-14, 14, Math.random()), arena.x1 + 6, arena.x2 - 6);
             game.projectiles.push({
@@ -751,7 +706,7 @@
           }
           game.audio.sfx('ember');
           break;
-        case 1: /* grief words */
+        case 1:
           for (var w = 0; w < (e.phase === 2 ? 3 : 2); w++) {
             var word = words[(Math.random() * words.length) | 0];
             var ang = Math.atan2(pl.y - e.y, pl.x - e.x) + RR.lerp(-0.4, 0.4, Math.random());
@@ -765,7 +720,7 @@
             }
           }
           break;
-        case 2: /* corona pulse */
+        case 2:
           game.audio.sfx('surge');
           for (var a = 0; a < 12; a++) {
             var ang2 = a / 12 * Math.PI * 2 + e.t;
@@ -775,7 +730,7 @@
             });
           }
           break;
-        case 3: /* phase-2 spiral */
+        case 3:
           for (var s = 0; s < 3; s++) {
             var ang3 = e.t * 2.4 + s * (Math.PI * 2 / 3);
             game.projectiles.push({
@@ -786,7 +741,6 @@
           break;
       }
     }
-    /* eternal tears + glow */
     if (Math.random() < dt * (e.phase === 2 ? 14 : 7)) {
       game.fx.spawn({
         x: e.x + RR.lerp(-14, 14, Math.random()), y: e.y + 9,
@@ -798,7 +752,7 @@
   }
 
   /* --------------------------------------------------------------- *
-   * Projectiles
+   * Projectiles (unchanged)
    * --------------------------------------------------------------- */
   function updateProjectiles(game, dt) {
     var pl = game.player;
@@ -806,7 +760,6 @@
       var p = game.projectiles[i];
       p.life -= dt;
       if (p.type === 'xporb') {
-        /* home to player */
         var dx = pl.x - p.x, dy = pl.y - p.y;
         var dd = Math.sqrt(dx * dx + dy * dy);
         if (dd < 14) {
@@ -830,7 +783,6 @@
         if (p.trail && Math.random() < dt * 30) {
           game.fx.spawn({ x: p.x, y: p.y, vx: 0, vy: 0, maxLife: 0.3, ch: '\u00b7', color: p.color, gravity: 0 });
         }
-        /* hit player */
         if (p.hostile && !pl.dead && RR.dist(pl.x, pl.y, p.x, p.y) < 1.3) {
           pl.hurt(p.dmg, p.vx * 0.3, p.vy * 0.3);
           game.projectiles.splice(i, 1);
@@ -862,9 +814,75 @@
   }
 
   /* --------------------------------------------------------------- *
-   * Drawing all world entities, y-sorted
+   * DRAWING (vector, into the scene canvas, y-sorted)
    * --------------------------------------------------------------- */
-  function drawEntities(game, r) {
+  var AURA = {
+    hollow: '#4a5a54', gribbet: '#2e8868', emberwraith: '#a84c1c',
+    thornhusk: '#5c3a94', hollowrider: '#6a746e', wisp: '#5cb8a8',
+    sentinel: '#3f5c58', firsthollow: '#5a6a64'
+  };
+
+  function drawEnemy(game, e, sctx, r) {
+    var t = game.time;
+    /* gardener vine telegraphs on the field */
+    if (e.type === 'gardener' && e.state === 'vines' && e.vineSpots) {
+      for (var v = 0; v < e.vineSpots.length; v++) {
+        var s = e.vineSpots[v];
+        var p = Math.min(1, s.t / 0.8);
+        sctx.save();
+        sctx.strokeStyle = 'rgba(140,90,210,' + (0.25 + p * 0.4) + ')';
+        sctx.lineWidth = 0.16;
+        sctx.beginPath();
+        sctx.ellipse(s.x, s.y, 1.6 + p * 1.4, 0.8 + p * 0.6, 0, 0, Math.PI * 2);
+        sctx.stroke();
+        sctx.restore();
+      }
+    }
+    var flash = e.hurtFlash > 0;
+    sctx.save();
+    if (flash) {
+      /* hurt: bright additive pass over the silhouette area */
+      sctx.globalCompositeOperation = 'lighter';
+      RR.Art.glow(sctx, e.x, e.y, Math.max(e.w, e.h) * 0.5, 'rgba(255,240,230,0.5)');
+      sctx.globalCompositeOperation = 'source-over';
+    }
+    switch (e.type) {
+      case 'hollow': RR.Art.hollow(sctx, e, t); break;
+      case 'firsthollow':
+        var big = { x: e.x, y: e.y, dir: e.dir, seed: e.seed };
+        sctx.save();
+        sctx.translate(e.x, e.y);
+        sctx.scale(1.55, 1.55);
+        sctx.translate(-e.x, -e.y);
+        RR.Art.hollow(sctx, big, t);
+        sctx.restore();
+        break;
+      case 'gribbet': RR.Art.gribbet(sctx, e, t); break;
+      case 'emberwraith': RR.Art.emberwraith(sctx, e, t); break;
+      case 'thornhusk': RR.Art.thornhusk(sctx, e, t); break;
+      case 'hollowrider': RR.Art.hollowRider(sctx, e, t); break;
+      case 'wisp': RR.Art.wisp(sctx, e, t); break;
+      case 'sentinel': RR.Art.sentinel(sctx, e, t); break;
+      case 'gardener': RR.Art.gardener(sctx, e, t); break;
+      case 'cavalier': RR.Art.cavalier(sctx, e, t); break;
+      case 'sun': RR.Art.sunBoss(sctx, e, t); break;
+    }
+    sctx.restore();
+    if (AURA[e.type]) game.fx.glow(e.x, e.y, e.type === 'sentinel' || e.type === 'firsthollow' ? 3.2 : 2.4, AURA[e.type]);
+
+    /* telegraph '!' + stun stars (overlay glyphs) */
+    if (e.state === 'windup' && (t * 8 | 0) % 2 === 0) {
+      r.wr(Math.round(e.x), Math.round(e.y - e.h / 2 - 2), '!', '#ffe9a0');
+    }
+    if (e.stun > 0) {
+      var ang = t * 6;
+      r.wr(Math.round(e.x + Math.cos(ang) * 2), Math.round(e.y - e.h / 2 - 1), '\u00b7', '#ffdf9a');
+      r.wr(Math.round(e.x + Math.cos(ang + Math.PI) * 2), Math.round(e.y - e.h / 2 - 1), '\u00b7', '#ffdf9a');
+    }
+  }
+
+  function drawEntities(game, sctx) {
+    var r = game.renderer;
     var list = [];
     var i;
     for (i = 0; i < game.world.props.length; i++) list.push(game.world.props[i]);
@@ -876,76 +894,21 @@
 
     for (i = 0; i < list.length; i++) {
       var o = list[i];
-      if (o === game.player) { game.player.draw(r); continue; }
+      if (o === game.player) { game.player.draw(sctx); continue; }
       if (o.name && o.name.indexOf('prop_') === 0) {
-        var def = RR.Sprites.get(o.name);
-        if (!def) continue;
-        var frame = def.frames.length > 1 && !o.frozen ? (game.time * 2.4 | 0) % def.frames.length : 0;
-        RR.Sprites.draw(o.name, o.interactLit ? frame : (def.frames.length > 1 ? (game.time * 2.4 | 0) % def.frames.length : 0), o.x, o.y, r.wr.bind(r), {});
-        if (o.glow) game.fx.glow(o.x + def.w / 2, o.y + def.h / 2, o.glow.r, o.glow.color);
+        RR.Art.prop(sctx, o, game.time);
       } else if (o.sprite) {
         /* NPC */
-        var nd = RR.Sprites.get(o.sprite);
-        if (nd) RR.Sprites.draw(o.sprite, (game.time * 1.6 | 0) % nd.frames.length, o.x, o.y, r.wr.bind(r), {});
+        var kind = o.id;
+        RR.Art.npc(sctx, o.x, o.y, o.dir || 1, game.time, kind);
       } else {
-        /* enemy */
-        drawEnemy(game, o, r);
+        drawEnemy(game, o, sctx, r);
       }
-    }
-    drawProjectiles(game, r);
-  }
-
-  function drawEnemy(game, e, r) {
-    var def = RR.Sprites.get(e.type === 'firsthollow' ? 'hollow' : e.type);
-    if (!def) return;
-    var gx = Math.round(e.x - def.w / 2);
-    var gy = Math.round(e.y - def.h / 2);
-    var scale = e.type === 'firsthollow' ? 1.6 : 1;
-    var flash = e.hurtFlash > 0 ? 0.8 : 0;
-    /* shadow */
-    for (var s = 0; s < def.w - 2; s++) r.scr(gx + 1 + s, gy + def.h, ',', '#10161c');
-    var frame = (e.animT * (e.type === 'gribbet' || e.type === 'wisp' ? 8 : 3) | 0) % def.frames.length;
-    if (e.type === 'sun') frame = (game.time * 1.2 | 0) % def.frames.length;
-    var wr = r.wr.bind(r);
-    if (scale > 1) {
-      /* draw scaled by duplicating cells */
-      for (var y = 0; y < def.h; y++) {
-        var line = def.frames[frame][y] || '';
-        for (var x = 0; x < line.length; x++) {
-          var ch = line[x];
-          if (ch === ' ' || ch === '.') continue;
-          var col = def.map[ch];
-          if (!col) continue;
-          if (flash) col = '#ffffff';
-          for (var sy = 0; sy < 2; sy++) for (var sx = 0; sx < 2; sx++) {
-            wr(gx + x * 2 + sx, gy + y * 2 + sy, ch, col);
-          }
-        }
-      }
-    } else {
-      RR.Sprites.draw(e.type === 'firsthollow' ? 'hollow' : e.type, frame, gx, gy, wr, { flip: e.dir < 0, flash: flash });
-    }
-    /* enemy aura: a dim colored halo separates foes from terrain noise */
-    var AURA = {
-      hollow: '#4a5a54', gribbet: '#2e8868', emberwraith: '#a84c1c',
-      thornhusk: '#5c3a94', hollowrider: '#6a746e', wisp: '#5cb8a8',
-      sentinel: '#3f5c58', firsthollow: '#5a6a64'
-    };
-    if (AURA[e.type]) game.fx.glow(e.x, e.y, e.type === 'sentinel' || e.type === 'firsthollow' ? 3.2 : 2.4, AURA[e.type]);
-    /* telegraph '!' */
-    if (e.state === 'windup' && (game.time * 8 | 0) % 2 === 0) {
-      r.wr(Math.round(e.x), gy - 2, '!', '#ffe9a0');
-    }
-    /* stun stars */
-    if (e.stun > 0) {
-      var ang = game.time * 6;
-      r.wr(Math.round(e.x + Math.cos(ang) * 2), gy - 1, '\u00b7', '#ffdf9a');
-      r.wr(Math.round(e.x + Math.cos(ang + Math.PI) * 2), gy - 1, '\u00b7', '#ffdf9a');
     }
   }
 
   /* --------------------------------------------------------------- *
-   * Contact damage + enemy touch resolution
+   * Contact damage (unchanged)
    * --------------------------------------------------------------- */
   function resolveTouch(game, dt) {
     var pl = game.player;
@@ -969,6 +932,7 @@
     updateEnemy: updateEnemy,
     updateProjectiles: updateProjectiles,
     drawEntities: drawEntities,
+    drawProjectiles: drawProjectiles,
     resolveTouch: resolveTouch
   };
 

@@ -89,7 +89,7 @@ console.log('captured', N, 'gif frames');
 await browser.close();
 
 /* assemble GIF */
-execSync('ffmpeg -y -v error -framerate 9.5 -i /tmp/gif_frames/f%03d.png -vf "scale=780:-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=200[p];[s1][p]paletteuse=dither=bayer:bayer_scale=4" docs/gameplay.gif');
+execSync('ffmpeg -y -v error -framerate 9.5 -i /tmp/gif_frames/f%03d.png -vf "scale=696:-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=128:stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle" docs/gameplay.gif');
 const size = fs.statSync('docs/gameplay.gif').size;
 console.log('gif bytes:', size);
 if (errors.length) { console.log('ERRORS:', errors.slice(0, 5)); process.exit(1); }
